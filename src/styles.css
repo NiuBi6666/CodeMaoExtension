@@ -492,6 +492,56 @@
 .crm-alert-notes li { margin: 4px 0; }
 .crm-alert-notes p { margin: 8px 0 0; }
 
+.crm-alert-monthly-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0 12px;
+  border-bottom: 1px solid var(--crm-alert-line);
+}
+.crm-alert-monthly-intro > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.crm-alert-monthly-intro strong { font-size: 15px; }
+.crm-alert-monthly-intro span { color: var(--crm-alert-muted); font-size: 12px; }
+.crm-alert-monthly-controls {
+  width: min(520px, 58%);
+  display: grid;
+  grid-template-columns: 170px minmax(220px, 1fr);
+  gap: 8px;
+}
+.crm-alert-monthly-intro input,
+.crm-alert-monthly-intro select {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  background: #fff;
+  color: var(--crm-alert-text);
+}
+.crm-alert-monthly-intro input:focus,
+.crm-alert-monthly-intro select:focus {
+  border-color: var(--crm-alert-blue);
+  outline: 2px solid rgba(22, 119, 255, 0.1);
+}
+.crm-alert-monthly-table { min-width: 1180px; }
+.crm-alert-monthly-table th:nth-child(1) { width: 105px; }
+.crm-alert-monthly-table th:nth-child(2) { width: 100px; }
+.crm-alert-monthly-table th:nth-child(3) { width: 210px; }
+.crm-alert-monthly-table th:nth-child(4) { width: 260px; }
+.crm-alert-monthly-table th:nth-child(5) { width: 180px; }
+.crm-alert-monthly-table th:nth-child(6) { width: 220px; }
+.crm-alert-monthly-status {
+  display: inline-flex !important;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+.crm-alert-monthly-status--unsubmitted { background: #fff1f0; color: #cf1322; }
+.crm-alert-monthly-status--unpassed { background: #fff7e6; color: #d46b08; }
+
 @media (max-width: 720px) {
   .crm-alert-drawer { width: 100vw; }
   .crm-alert-body { padding: 0 14px 24px; }
@@ -503,6 +553,9 @@
   .crm-alert-result-heading { align-items: flex-start; flex-wrap: wrap; padding: 10px 0; }
   .crm-alert-result-title { align-items: flex-start; flex-direction: column; gap: 2px; }
   .crm-alert-result-actions { flex-wrap: wrap; }
+  .crm-alert-monthly-intro { align-items: stretch; flex-direction: column; gap: 9px; }
+  .crm-alert-monthly-controls { width: 100%; grid-template-columns: 1fr; }
+  .crm-alert-monthly-intro input { width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

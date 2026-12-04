@@ -3,7 +3,8 @@ import { overrideKey } from "./core.js";
 const KEYS = {
   roster: "crmLearningAlert.roster",
   overrides: "crmLearningAlert.overrides",
-  triggerPosition: "crmLearningAlert.triggerPosition"
+  triggerPosition: "crmLearningAlert.triggerPosition",
+  monthlyReports: "crmLearningAlert.monthlyReports"
 };
 
 function getStorage() {
@@ -57,4 +58,21 @@ export async function clearHomeClassOverride(campId, studentId) {
   delete overrides[overrideKey(campId, studentId)];
   await getStorage().set({ [KEYS.overrides]: overrides });
   return overrides;
+}
+
+export async function loadMonthlyReportHistory() {
+  const data = await getStorage().get(KEYS.monthlyReports);
+  return Array.isArray(data[KEYS.monthlyReports]) ? data[KEYS.monthlyReports] : [];
+}
+
+export async function saveMonthlyReportHistory(report) {
+  const history = await loadMonthlyReportHistory();
+  const entry = {
+    rows: Array.isArray(report?.rows) ? report.rows : [],
+    meta: report?.meta && typeof report.meta === "object" ? report.meta : {},
+    savedAt: new Date().toISOString()
+  };
+  const next = [entry, ...history].slice(0, 12);
+  await getStorage().set({ [KEYS.monthlyReports]: next });
+  return next;
 }

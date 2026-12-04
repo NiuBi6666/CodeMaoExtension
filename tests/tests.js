@@ -29,6 +29,7 @@ import {
   teacherIdFromState
 } from "../src/crm-adapter.js";
 import { createXlsxWorkbook } from "../src/xlsx-exporter.js";
+import { loadMonthlyReportHistory, saveMonthlyReportHistory } from "../src/storage.js";
 import { AlertUI } from "../src/ui.js";
 import {
   buildRankingImportBatches,
@@ -44,6 +45,13 @@ import {
   selectCodeDogTransport,
   selectRankingSyncLessons
 } from "../src/ranking-sync.js";
+
+import {
+  classifyMonthlyHomeworkRows,
+  currentShanghaiMonthKey,
+  resolveCurrentMonthLessons,
+  selectCurrentMonthEndedLessons
+} from "../src/monthly-report.js";
 
 const tests = [];
 function test(name, callback) { tests.push({ name, callback }); }
@@ -288,6 +296,83 @@ test("积分按课节拆分上传批次并保留班级结构", () => {
   equal(batches[0].classes.map((item) => item.lessons[0].lessonId), ["lesson-1", "lesson-1"]);
   equal(batches[1].classes.map((item) => item.classId), ["class-a"]);
   equal(batches[1].classes[0].lessons[0].lessonId, "lesson-2");
+});
+
+test("本月报告历史只保留最近12次", async () => {
+  installChromeMock();
+  for (let sequence = 0; sequence < 13; sequence += 1) {
+    await saveMonthlyReportHistory({ rows: [{ studentId: String(sequence) }], meta: { sequence } });
+  }
+  const history = await loadMonthlyReportHistory();
+  equal(history.length, 12);
+  equal(history[0].meta.sequence, 12);
+  equal(history[11].meta.sequence, 1);
+});
+
+test("本月报告只选择北京时间当月且已经结束的课节", () => {
+  const lessons = [
+    { value: "previous", endedAt: "2026-11-30T23:59:59+08:00" },
+    { value: "ended", endedAt: "2026-12-03T10:00:00+08:00" },
+    { value: "future", endedAt: "2026-12-05T10:00:00+08:00" },
+    { value: "unknown", endedAt: "" }
+  ];
+  equal(
+    selectCurrentMonthEndedLessons(lessons, "2026-12-04T20:00:00+08:00").map((lesson) => lesson.value),
+    ["ended"]
+  );
+  equal(currentShanghaiMonthKey("2026-11-30T16:30:00Z"), "2026-12");
+});
+
+test("本月报告区分未提交和已提交未通过并排除拓展", () => {
+  const rows = classifyMonthlyHomeworkRows([{
+    id: "camp:lesson:student:class",
+    studentId: "1001",
+    studentName: "测试学员",
+    campId: "camp",
+    campName: "测试营期",
+    lessonId: "lesson",
+    lessonName: "P1",
+    lessonEndedAt: "2026-12-03T10:00:00+08:00",
+    currentClassId: "class-a",
+    inClassHomework: [
+      { type: "创作题", submitted: 0, passed: 0, total: 1 },
+      { type: "已完成题", submitted: 1, passed: 1, total: 1 },
+      { type: "未布置题", submitted: 0, passed: 0, total: 0 }
+    ],
+    homework: [
+      { type: "OJ题", submitted: 2, passed: 1, total: 2 },
+      { type: "客观题", submitted: 1, passed: 0, total: 2 }
+    ],
+    extensions: [{ type: "课后拓展", submitted: 0, passed: 0, total: 3 }]
+  }], new Map([["class-a", "A班"]]));
+
+  equal(rows.map((row) => [row.category, row.workType, row.status]), [
+    ["inclass", "创作题", "unsubmitted"],
+    ["homework", "OJ题", "unpassed"],
+    ["homework", "客观题", "unsubmitted"]
+  ]);
+  ok(rows.every((row) => row.className === "A班"));
+  ok(rows.every((row) => row.category !== "extension"));
+});
+
+test("本月报告可补齐缺少日期的课节并继续严格筛选当月", async () => {
+  const result = await resolveCurrentMonthLessons({
+    lessons: [
+      { value: "known", label: "P1", endedAt: "2026-12-01T10:00:00+08:00" },
+      { value: "resolved", label: "P2", endedAt: "" },
+      { value: "unresolved", label: "P3", endedAt: "" }
+    ],
+    campId: "camp",
+    classId: "class",
+    now: "2026-12-04T20:00:00+08:00",
+    resolveLessonDate: async ({ lessonOption }) => {
+      if (lessonOption.value === "resolved") return { endedAt: "2026-12-03T10:00:00+08:00" };
+      throw new Error("无时间");
+    }
+  });
+  equal(result.lessons.map((lesson) => lesson.value), ["known", "resolved"]);
+  equal(result.unresolvedCount, 1);
+  ok(result.warnings.some((warning) => warning.includes("P3")));
 });
 
 test("积分同步在每月前七天同时覆盖上一个自然月", () => {
@@ -826,6 +911,79 @@ test("重新加载前会提交当前姓名或 ID 搜索条件", () => {
   equal(refreshedQueries, ["凡叶"]);
 });
 
+test("本月报告界面展示汇总、状态筛选和导出入口", () => {
+  const ui = new AlertUI({
+    onOpen: () => ui.open(),
+    onMonthlyReport: () => undefined,
+    onMonthlyReportClose: () => undefined
+  });
+  ui.mount();
+  ui.update({
+    monthlyReport: {
+      active: true,
+      filter: "unsubmitted",
+      rows: [
+        {
+          studentId: "1001",
+          studentName: "测试学员",
+          campName: "测试营期",
+          className: "A班",
+          lessonName: "P1",
+          lessonEndedAt: "2026-12-03T10:00:00+08:00",
+          categoryLabel: "课后作业",
+          workType: "OJ题",
+          status: "unsubmitted",
+          statusLabel: "未提交",
+          submitted: 0,
+          passed: 0,
+          total: 2
+        },
+        {
+          studentId: "1002",
+          studentName: "另一学员",
+          campName: "测试营期",
+          className: "B班",
+          lessonName: "P1",
+          lessonEndedAt: "2026-12-03T10:00:00+08:00",
+          categoryLabel: "课中作业",
+          workType: "创作题",
+          status: "unpassed",
+          statusLabel: "已提交未通过",
+          submitted: 1,
+          passed: 0,
+          total: 1
+        }
+      ],
+      meta: {
+        monthLabel: "2026年12月",
+        generatedAt: "2026-12-04T12:00:00.000Z",
+        campCount: 1,
+        classCount: 2,
+        lessonCount: 1,
+        scannedStudentCount: 20,
+        unsubmittedCount: 1,
+        unpassedCount: 1,
+        warnings: []
+      },
+      history: [
+        {
+          rows: [],
+          meta: { monthLabel: "2026年11月", generatedAt: "2026-11-28T12:00:00.000Z" },
+          savedAt: "2026-11-28T12:00:00.000Z"
+        }
+      ]
+    }
+  });
+  ok(ui.root.textContent.includes("2026年12月未完成作业"));
+  ok(ui.root.textContent.includes("测试学员"));
+  equal(ui.visibleMonthlyRows().map((row) => row.studentId), ["1001"]);
+  ok(Boolean(ui.root.querySelector("[data-copy-ids]")));
+  ok(Boolean(ui.root.querySelector("[data-export-excel]")));
+  equal(ui.root.querySelectorAll("[data-monthly-history] option").length, 2);
+  ui.triggerAnchorObserver?.disconnect();
+  ui.root.remove();
+});
+
 test("扩展模块均可加载", async () => {
   const modules = await Promise.all([
     import("../src/app.js"),
@@ -839,7 +997,7 @@ test("扩展模块均可加载", async () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.3.8");
+  equal(manifest.version, "1.3.9");
   equal(manifest.permissions, ["storage"]);
   equal(manifest.background, { service_worker: "src/background.js", type: "module" });
   ok(manifest.host_permissions.includes("https://codedog.online/*"));

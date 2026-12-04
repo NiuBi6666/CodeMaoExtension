@@ -564,7 +564,9 @@ export async function loadCampCatalog() {
     teacherId,
     camps: camps.map((camp) => ({
       value: camp.id,
-      label: camp.active || /结营/.test(camp.name) ? camp.name : `${camp.name}（已结营）`
+      label: camp.active || /结营/.test(camp.name) ? camp.name : `${camp.name}（已结营）`,
+      active: camp.active,
+      status: camp.status || ""
     }))
   };
 }
@@ -904,6 +906,125 @@ async function fetchLearningSituation(bridge, teacherId, camp) {
   });
   records.push(...additionalRecords.flat());
   return records;
+}
+
+export async function collectCampLessonIssues({
+  campId = "",
+  lessonOptions = [],
+  roster = [],
+  overrides = {},
+  now = new Date(),
+  onProgress = () => {}
+}) {
+  const context = await loadCrmContext();
+  const { bridge, state, teacherId } = context;
+  if (!state.templates?.teachSearch) {
+    throw new Error("CRM 教学期查询尚未初始化，请刷新工作台后重试");
+  }
+  const selectedCampId = normalizeId(campId);
+  const camp = context.camps.find((item) => item.id === selectedCampId);
+  if (!camp) throw new Error("选择的营期不存在");
+  const options = [...new Map((lessonOptions || [])
+    .map((option) => [normalizeId(option?.value || option?.id), option])
+    .filter(([lessonId]) => lessonId)
+  ).values()];
+  if (!options.length) throw new Error("当前月没有已结束课节");
+
+  const [courseInfoResult, homeRecordsResult] = await Promise.allSettled([
+    bridge.replay("courseCampInfo", { teacherId, campId: camp.id, allClasses: true }),
+    fetchLearningSituation(bridge, teacherId, camp)
+  ]);
+  const warnings = [];
+  let schedules = new Map();
+  let classes = [];
+  if (courseInfoResult.status === "fulfilled") {
+    schedules = extractClassSchedules(courseInfoResult.value.data);
+    classes = extractClasses(courseInfoResult.value.data);
+  } else {
+    warnings.push(`${camp.name}：未读取到班级目录（${courseInfoResult.reason?.message || "查询失败"}）`);
+  }
+
+  const automaticRoster = [];
+  if (homeRecordsResult.status === "fulfilled") {
+    for (const record of homeRecordsResult.value) {
+      automaticRoster.push({
+        campId: camp.id,
+        studentId: record.studentId,
+        studentName: record.studentName,
+        homeClassId: record.currentClassId,
+        homeClassTime: schedules.get(record.currentClassId) || ""
+      });
+    }
+  } else {
+    warnings.push(`${camp.name}：未读取到常驻班级（${homeRecordsResult.reason?.message || "查询失败"}）`);
+  }
+
+  const scopedRoster = (roster || []).filter((record) => !record.campId || normalizeId(record.campId) === selectedCampId);
+  const manualByStudent = new Map(scopedRoster.map((record) => [normalizeId(record.studentId), record]));
+  const resolvedRoster = automaticRoster.map((record) => ({ ...record, ...(manualByStudent.get(record.studentId) || {}) }));
+  const automaticIds = new Set(automaticRoster.map((record) => record.studentId));
+  for (const record of scopedRoster) {
+    if (!automaticIds.has(normalizeId(record.studentId))) resolvedRoster.push(record);
+  }
+
+  const allIssues = [];
+  let failures = 0;
+  let completed = 0;
+  await mapWithConcurrency(options, LESSON_REQUEST_CONCURRENCY, async (option) => {
+    const lessonId = normalizeId(option?.value || option?.id);
+    const lessonName = normalizeText(option?.label || option?.name) || lessonId;
+    const lesson = {
+      id: lessonId,
+      name: lessonName,
+      endedAt: option?.endedAt || "",
+      requestFields: {
+        id: lessonId,
+        lessonId,
+        campLessonId: lessonId,
+        name: lessonName,
+        lessonName,
+        ...(option?.requestFields || {})
+      }
+    };
+    try {
+      const page = await fetchStudentPages(bridge, teacherId, camp, lesson, "");
+      for (const record of page.records) {
+        if (!record.currentClassTime) record.currentClassTime = schedules.get(record.currentClassId) || "";
+      }
+      const effectiveLesson = { ...lesson, endedAt: lesson.endedAt || page.lessonEndedAt || "" };
+      allIssues.push(...buildIssues({
+        records: page.records,
+        roster: resolvedRoster,
+        overrides,
+        camp,
+        lesson: effectiveLesson,
+        dataUpdatedAt: page.dataUpdatedAt,
+        includeAll: true,
+        now
+      }));
+    } catch (error) {
+      failures += 1;
+      warnings.push(`${camp.name} / ${lessonName}：${error?.message || "读取失败"}`);
+    } finally {
+      completed += 1;
+      onProgress({ completed, total: options.length, label: lessonName });
+    }
+  });
+
+  if (failures === options.length) throw new Error("当前月所有课节均读取失败");
+  const uniqueIssues = [...new Map(allIssues.map((issue) => [issue.id, issue])).values()];
+  return {
+    teacherId,
+    issues: uniqueIssues,
+    meta: {
+      selectedCampId,
+      selectedCampName: camp.name,
+      classCount: classes.length,
+      lessonCount: options.length,
+      refreshedAt: new Date().toISOString(),
+      warnings
+    }
+  };
 }
 
 export async function collectAllIssues({ roster = [], overrides, campId = "", classId = "", lessonIds = [], lessonId = "", onProgress = () => {}, now = new Date() }) {

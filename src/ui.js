@@ -26,6 +26,7 @@ const FILTER_LABELS = {
 };
 
 const EXPORT_HEADERS = ["学生 ID", "学生名字", "课节", "课中作业", "课后作业", "课后拓展"];
+const MONTHLY_EXPORT_HEADERS = ["学生 ID", "学生名字", "营期", "班级", "课节", "上课时间", "作业类别", "题型", "状态", "完成进度", "通过进度"];
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -117,7 +118,8 @@ export class AlertUI {
       ranking: { connected: false, syncing: false, lastSyncAt: "", message: "" },
       catalog: { camps: [], classes: [], lessons: [] },
       selection: { campId: "", classId: "", lessonIds: [] },
-      filters: { type: "all", query: "" }
+      filters: { type: "all", query: "" },
+      monthlyReport: { active: false, filter: "unsubmitted", rows: [], meta: {}, history: [] }
     };
     this.lessonMenuOpen = false;
     this.lessonDraft = [];
@@ -138,6 +140,7 @@ export class AlertUI {
         <header class="crm-alert-header">
           <div><h2>作业统计</h2></div>
           <div class="crm-alert-header__actions">
+            <button type="button" data-action="monthly-report">本月未交作业</button>
             <button class="crm-alert-icon-button" type="button" data-action="close" title="关闭" aria-label="关闭">×</button>
           </div>
         </header>
@@ -251,7 +254,8 @@ export class AlertUI {
   update(patch) {
     const catalog = patch.catalog ? { ...this.state.catalog, ...patch.catalog } : this.state.catalog;
     const selection = patch.selection ? { ...this.state.selection, ...patch.selection } : this.state.selection;
-    this.state = { ...this.state, ...patch, catalog, selection };
+    const monthlyReport = patch.monthlyReport ? { ...this.state.monthlyReport, ...patch.monthlyReport } : this.state.monthlyReport;
+    this.state = { ...this.state, ...patch, catalog, selection, monthlyReport };
     if (patch.loading) {
       this.lessonMenuOpen = false;
       this.lessonDraft = [];
@@ -260,8 +264,22 @@ export class AlertUI {
   }
 
   handleClick(event) {
-    const button = event.target.closest("button[data-action], button[data-filter-type], button[data-row-action], button[data-copy-ids], button[data-export-excel], button[data-lesson-menu], button[data-lesson-clear], button[data-lesson-apply]");
+    const button = event.target.closest("button[data-action], button[data-filter-type], button[data-monthly-filter], button[data-row-action], button[data-copy-ids], button[data-export-excel], button[data-lesson-menu], button[data-lesson-clear], button[data-lesson-apply]");
     if (!button) return;
+    if (button.dataset.action === "monthly-report") {
+      this.callbacks.onMonthlyReport?.();
+      return;
+    }
+    if (button.dataset.action === "monthly-back") {
+      this.callbacks.onMonthlyReportClose?.();
+      return;
+    }
+    if (button.dataset.monthlyFilter) {
+      this.state.monthlyReport = { ...this.state.monthlyReport, filter: button.dataset.monthlyFilter };
+      this.copyFeedback = "";
+      this.render();
+      return;
+    }
     if (button.dataset.action === "ranking-sync") {
       this.callbacks.onRankingSync?.();
       return;
@@ -317,6 +335,10 @@ export class AlertUI {
   }
 
   handleChange(event) {
+    if (event.target.dataset.monthlyHistory !== undefined) {
+      if (event.target.value !== "") this.callbacks.onMonthlyHistoryChange?.(event.target.value);
+      return;
+    }
     if (event.target.dataset.lessonOption !== undefined) {
       const selected = new Set(this.lessonDraft);
       if (event.target.checked) selected.add(event.target.value);
@@ -422,16 +444,114 @@ export class AlertUI {
 
   render() {
     if (!this.root) return;
+    this.renderStatus();
+    if (this.state.monthlyReport?.active) {
+      this.renderMonthlyReport();
+      return;
+    }
     const summarySource = Array.isArray(this.state.summaryIssues) ? this.state.summaryIssues : this.state.issues;
     const countedIssues = filterIssues(summarySource, { ...this.state.filters, type: "all" });
     const counts = aggregateCounts(countedIssues);
-    this.renderStatus();
     this.renderRanking();
     this.renderSummary(counts);
     this.renderFilters();
     this.renderSegments();
     this.renderResults();
     this.renderNotes();
+  }
+
+  renderMonthlyReport() {
+    const report = this.state.monthlyReport || {};
+    const rows = report.rows || [];
+    const meta = report.meta || {};
+    const uniqueStudents = new Set(rows.map((row) => row.studentId).filter(Boolean));
+
+    this.root.querySelector(".crm-alert-ranking").innerHTML = "";
+    this.root.querySelector(".crm-alert-summary").innerHTML = `
+      <div class="crm-alert-summary__item crm-alert-summary__item--absence"><span>涉及学员</span><strong>${uniqueStudents.size}</strong></div>
+      <div class="crm-alert-summary__item crm-alert-summary__item--homework"><span>未提交明细</span><strong>${meta.unsubmittedCount || 0}</strong></div>
+      <div class="crm-alert-summary__item crm-alert-summary__item--extension"><span>已提交未通过</span><strong>${meta.unpassedCount || 0}</strong></div>
+      <div class="crm-alert-summary__item crm-alert-summary__item--transfer"><span>已查班级 / 课节</span><strong>${meta.classCount || 0} / ${meta.lessonCount || 0}</strong></div>`;
+
+    const historyOptions = (report.history || []).map((entry, index) => {
+      const label = `${entry.meta?.monthLabel || "历史报告"} · ${formatDate(entry.meta?.generatedAt || entry.savedAt)}`;
+      return `<option value="${index}">${escapeHtml(label)}</option>`;
+    }).join("");
+    this.root.querySelector(".crm-alert-filters").innerHTML = `
+      <div class="crm-alert-monthly-intro">
+        <div><strong>${escapeHtml(meta.monthLabel || "本月")}未完成作业</strong><span>全部在读营期与班级 · 已排除课后拓展</span></div>
+        <div class="crm-alert-monthly-controls">
+          <select data-monthly-history aria-label="选择历史报告"><option value="">最近12次报告</option>${historyOptions}</select>
+          <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员、ID、班级或课节" aria-label="搜索本月报告" enterkeyhint="search" />
+        </div>
+      </div>`;
+
+    const active = report.filter || "unsubmitted";
+    const disabled = this.state.loading ? " disabled" : "";
+    const filterButtons = [["unsubmitted", "未提交"], ["unpassed", "已提交未通过"], ["all", "全部明细"]]
+      .map(([value, label]) => `<button type="button" data-monthly-filter="${value}" class="${active === value ? "is-active" : ""}"${disabled}>${label}</button>`)
+      .join("");
+    this.root.querySelector(".crm-alert-segments").innerHTML = `
+      <div class="crm-alert-segment-buttons">${filterButtons}</div>
+      <div class="crm-alert-filter-actions">
+        <button type="button" data-action="monthly-back"${disabled}>返回常规查询</button>
+        <button type="button" class="is-primary" data-action="monthly-report"${disabled}>重新查询本月</button>
+      </div>`;
+
+    const visible = this.visibleMonthlyRows();
+    const target = this.root.querySelector(".crm-alert-results");
+    if (!this.state.loading && !this.state.error && meta.generatedAt && !visible.length) {
+      target.innerHTML = '<div class="crm-alert-empty"><strong>当前筛选没有未完成作业</strong><span>可以切换状态筛选，或确认本月课程是否已经结束。</span></div>';
+    } else if (!meta.generatedAt && !this.state.loading) {
+      target.innerHTML = '<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>点击“重新查询本月”读取全部在读班级。</span></div>';
+    } else {
+      const ids = [...new Set(visible.map((row) => row.studentId).filter(Boolean))];
+      target.innerHTML = `
+        <div class="crm-alert-result-heading">
+          <div class="crm-alert-result-title"><strong>本月作业明细</strong><span>${visible.length} 条 · ${ids.length} 名学员</span></div>
+          <div class="crm-alert-result-actions">
+            <button type="button" data-copy-ids>${escapeHtml(this.copyFeedback || `复制去重 ID（${ids.length}）`)}</button>
+            <button type="button" data-export-excel>${escapeHtml(this.exportFeedback || "导出 Excel")}</button>
+          </div>
+        </div>
+        <div class="crm-alert-table-wrap">
+          <table class="crm-alert-table crm-alert-monthly-table">
+            <thead><tr><th>学生 ID</th><th>学生名字</th><th>营期 / 班级</th><th>课节</th><th>作业</th><th>状态与进度</th></tr></thead>
+            <tbody>${visible.map((row) => `<tr>
+              <td><strong>${escapeHtml(row.studentId || "--")}</strong></td>
+              <td><strong>${escapeHtml(row.studentName || "未命名学员")}</strong></td>
+              <td><strong>${escapeHtml(row.className || "--")}</strong><small>${escapeHtml(row.campName || "--")}</small></td>
+              <td><strong>${escapeHtml(row.lessonName || "--")}</strong><small>${escapeHtml(formatDate(row.lessonEndedAt))}</small></td>
+              <td><strong>${escapeHtml(row.categoryLabel || "--")}</strong><small>${escapeHtml(row.workType || "作业")}</small></td>
+              <td><span class="crm-alert-monthly-status crm-alert-monthly-status--${escapeHtml(row.status)}">${escapeHtml(row.statusLabel)}</span><small>完成 ${row.submitted}/${row.total} · 通过 ${row.passed}/${row.total}</small></td>
+            </tr>`).join("")}</tbody>
+          </table>
+        </div>`;
+    }
+
+    const warnings = meta.warnings || [];
+    this.root.querySelector(".crm-alert-notes").innerHTML = `
+      ${warnings.length ? `<details><summary>${warnings.length} 条数据提示</summary><ul>${warnings.slice(0, 30).map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></details>` : ""}
+      ${meta.generatedAt ? `<p>生成时间：${escapeHtml(formatDate(meta.generatedAt))} · 扫描 ${meta.campCount || 0} 个营期、${meta.classCount || 0} 个班级、${meta.lessonCount || 0} 节已结束课程、${meta.scannedStudentCount || 0} 名学员</p>` : ""}`;
+  }
+
+  visibleMonthlyRows() {
+    const report = this.state.monthlyReport || {};
+    const filter = report.filter || "unsubmitted";
+    const terms = String(this.state.filters.query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return (report.rows || []).filter((row) => {
+      if (filter !== "all" && row.status !== filter) return false;
+      if (!terms.length) return true;
+      const searchable = [row.studentId, row.studentName, row.campName, row.className, row.lessonName, row.categoryLabel, row.workType]
+        .join(" ")
+        .toLowerCase();
+      return terms.every((term) => searchable.includes(term));
+    });
+  }
+
+  renderActiveResults() {
+    if (this.state.monthlyReport?.active) this.renderMonthlyReport();
+    else this.renderResults();
   }
 
   renderStatus() {
@@ -593,8 +713,11 @@ export class AlertUI {
   }
 
   async copyVisibleStudentIds() {
-    const visible = this.visibleIssues();
-    const ids = uniqueStudentIds(visible);
+    const monthlyActive = Boolean(this.state.monthlyReport?.active);
+    const visible = monthlyActive ? this.visibleMonthlyRows() : this.visibleIssues();
+    const ids = monthlyActive
+      ? [...new Set(visible.map((row) => String(row.studentId || "").trim()).filter(Boolean))]
+      : uniqueStudentIds(visible);
     if (!ids.length) return;
     try {
       await this.writeClipboard(ids.join("\n"));
@@ -603,40 +726,67 @@ export class AlertUI {
       this.copyFeedback = "复制失败，请重试";
     }
     clearTimeout(this.copyFeedbackTimer);
-    this.renderResults();
+    this.renderActiveResults();
     this.copyFeedbackTimer = setTimeout(() => {
       this.copyFeedback = "";
-      this.renderResults();
+      this.renderActiveResults();
     }, 1800);
   }
 
   exportVisibleResults() {
-    const visible = this.visibleIssues();
+    const monthlyActive = Boolean(this.state.monthlyReport?.active);
+    const visible = monthlyActive ? this.visibleMonthlyRows() : this.visibleIssues();
     if (!visible.length) return;
 
     try {
-      const rows = visible.map((issue) => {
-        const extensionDetails = taskDetailLines(issue.extensions).join("\n") || "--";
-        return [
-          String(issue.studentId || "--"),
-          issue.studentName || "未命名学员",
-          issue.lessonName || "--",
-          taskDetailLines(issue.inClassHomework).join("\n") || "--",
-          taskDetailLines(issue.homework).join("\n") || "--",
-          `${extensionDetails}\n更新 ${formatDate(issue.dataUpdatedAt)}`
-        ];
-      });
-      const blob = createXlsxWorkbook({ headers: EXPORT_HEADERS, rows, sheetName: "作业明细" });
-      const campLabel = this.selectedOptionLabel(this.state.catalog.camps, this.state.selection.campId);
-      const classLabel = this.selectedOptionLabel(this.state.catalog.classes, this.state.selection.classId);
-      const filterLabel = FILTER_LABELS[this.state.filters.type] || "全部";
-      const filenameParts = ["CRM作业明细", campLabel, classLabel, filterLabel, exportTimestamp()]
-        .map(safeFilenamePart)
-        .filter(Boolean);
+      let headers;
+      let rows;
+      let sheetName;
+      let filenameParts;
+      if (monthlyActive) {
+        const report = this.state.monthlyReport || {};
+        headers = MONTHLY_EXPORT_HEADERS;
+        rows = visible.map((row) => [
+          String(row.studentId || "--"),
+          row.studentName || "未命名学员",
+          row.campName || "--",
+          row.className || "--",
+          row.lessonName || "--",
+          formatDate(row.lessonEndedAt),
+          row.categoryLabel || "--",
+          row.workType || "--",
+          row.statusLabel || "--",
+          `${row.submitted}/${row.total}`,
+          `${row.passed}/${row.total}`
+        ]);
+        sheetName = "本月未完成作业";
+        filenameParts = ["CRM本月作业报告", report.meta?.monthLabel, exportTimestamp()];
+      } else {
+        headers = EXPORT_HEADERS;
+        rows = visible.map((issue) => {
+          const extensionDetails = taskDetailLines(issue.extensions).join("\n") || "--";
+          return [
+            String(issue.studentId || "--"),
+            issue.studentName || "未命名学员",
+            issue.lessonName || "--",
+            taskDetailLines(issue.inClassHomework).join("\n") || "--",
+            taskDetailLines(issue.homework).join("\n") || "--",
+            `${extensionDetails}\n更新 ${formatDate(issue.dataUpdatedAt)}`
+          ];
+        });
+        sheetName = "作业明细";
+        const campLabel = this.selectedOptionLabel(this.state.catalog.camps, this.state.selection.campId);
+        const classLabel = this.selectedOptionLabel(this.state.catalog.classes, this.state.selection.classId);
+        const filterLabel = FILTER_LABELS[this.state.filters.type] || "全部";
+        filenameParts = ["CRM作业明细", campLabel, classLabel, filterLabel, exportTimestamp()];
+      }
+
+      const blob = createXlsxWorkbook({ headers, rows, sheetName });
+      const filename = filenameParts.map(safeFilenamePart).filter(Boolean).join("_");
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${filenameParts.join("_")}.xlsx`;
+      anchor.download = `${filename}.xlsx`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -647,10 +797,10 @@ export class AlertUI {
     }
 
     clearTimeout(this.exportFeedbackTimer);
-    this.renderResults();
+    this.renderActiveResults();
     this.exportFeedbackTimer = setTimeout(() => {
       this.exportFeedback = "";
-      this.renderResults();
+      this.renderActiveResults();
     }, 1800);
   }
 

@@ -1,8 +1,10 @@
 import { collectAllIssues, collectCategoryRows, loadCampCatalog, loadClassCatalog, loadLessonCatalog } from "./crm-adapter.js";
 import {
   clearHomeClassOverride,
+  loadMonthlyReportHistory,
   loadOverrides,
   loadRoster,
+  saveMonthlyReportHistory,
   setHomeClassOverride
 } from "./storage.js";
 import {
@@ -13,6 +15,7 @@ import {
   syncRankingCamp
 } from "./ranking-sync.js";
 import { AlertUI } from "./ui.js";
+import { buildMonthlyHomeworkReport } from "./monthly-report.js";
 
 const CATEGORY_OPERATIONS = {
   inclass: 5,
@@ -28,6 +31,7 @@ function normalizeLessonIds(values) {
 export async function startApp() {
   let roster = await loadRoster();
   let overrides = await loadOverrides();
+  let monthlyHistory = await loadMonthlyReportHistory();
   let issues = [];
   let meta = {};
   let baseIssues = [];
@@ -38,6 +42,7 @@ export async function startApp() {
   let catalog = { camps: [], classes: [], lessons: [] };
   let selection = { campId: "", classId: "", lessonIds: [] };
   let ranking = { connected: false, syncing: false, lastSyncAt: "", message: "" };
+  let monthlyReport = { active: false, filter: "unsubmitted", rows: [], meta: {}, history: monthlyHistory };
 
   const updateRanking = (patch) => {
     ranking = { ...ranking, ...patch };
@@ -69,6 +74,24 @@ export async function startApp() {
     onFilterChange: (type) => loadCategory(type),
     onPromote: promoteHomeClass,
     onRestore: restoreHomeClass,
+    onMonthlyReport: () => loadMonthlyReport(),
+    onMonthlyHistoryChange: (index) => {
+      const entry = monthlyHistory[Number(index)];
+      if (!entry || loadingPromise) return;
+      monthlyReport = {
+        active: true,
+        filter: "unsubmitted",
+        rows: entry.rows || [],
+        meta: entry.meta || {},
+        history: monthlyHistory
+      };
+      ui.update({ monthlyReport, error: "", progress: "" });
+    },
+    onMonthlyReportClose: () => {
+      if (loadingPromise) return;
+      monthlyReport = { ...monthlyReport, active: false };
+      ui.update({ monthlyReport, error: "", progress: "" });
+    },
     onRankingRetry: () => refreshRankingConnection({ force: true }),
     onRankingSync: async () => {
       updateRanking({ syncing: true, message: "正在准备训练营数据…" });
@@ -90,7 +113,7 @@ export async function startApp() {
     }
   });
   ui.mount();
-  ui.update({ roster, issues, meta, catalog, selection, ranking, summaryIssues: null });
+  ui.update({ roster, issues, meta, catalog, selection, ranking, monthlyReport, summaryIssues: null });
   updateRanking(await rankingStatus());
   void refreshRankingConnection();
   startRankingScheduler({
@@ -98,6 +121,59 @@ export async function startApp() {
     getOverrides: () => overrides,
     onState: updateRanking
   });
+
+  async function loadMonthlyReport() {
+    if (loadingPromise) return loadingPromise;
+    const generation = requestGeneration;
+    monthlyReport = { active: true, filter: "unsubmitted", rows: [], meta: {}, history: monthlyHistory };
+    ui.update({
+      monthlyReport,
+      loading: true,
+      progress: "正在准备本月未交作业报告…",
+      error: ""
+    });
+    loadingPromise = (async () => {
+      try {
+        const result = await buildMonthlyHomeworkReport({
+          roster,
+          overrides,
+          onProgress: ({ completed, total, label }) => {
+            if (generation !== requestGeneration) return;
+            ui.update({
+              progress: total > 0 ? `${label}（${completed}/${total}）` : label
+            });
+          }
+        });
+        if (generation !== requestGeneration) return;
+        try {
+          monthlyHistory = await saveMonthlyReportHistory(result);
+        } catch {
+          // The live report remains usable even if local history storage is full.
+        }
+        monthlyReport = {
+          active: true,
+          filter: "unsubmitted",
+          rows: result.rows,
+          meta: result.meta,
+          history: monthlyHistory
+        };
+        ui.update({ monthlyReport, loading: false, progress: "", error: "" });
+      } catch (error) {
+        if (generation === requestGeneration) {
+          monthlyReport = { active: true, filter: "unsubmitted", rows: [], meta: {}, history: monthlyHistory };
+          ui.update({
+            monthlyReport,
+            loading: false,
+            progress: "",
+            error: error?.message || "本月作业报告生成失败"
+          });
+        }
+      } finally {
+        if (generation === requestGeneration) loadingPromise = null;
+      }
+    })();
+    return loadingPromise;
+  }
 
   async function refreshRankingConnection(options = {}) {
     updateRanking({ syncing: true, message: "正在识别 CRM 教师…" });
@@ -323,7 +399,8 @@ export async function startApp() {
     meta = {};
     baseIssues = [];
     baseMeta = {};
-    ui.update({ selection, catalog, issues, meta, summaryIssues: null, loading: false, error: "", progress: "" });
+    monthlyReport = { ...monthlyReport, active: false };
+    ui.update({ selection, catalog, issues, meta, monthlyReport, summaryIssues: null, loading: false, error: "", progress: "" });
   }
 
   async function promoteHomeClass(issue) {
