@@ -720,40 +720,71 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
   }
 });
 
-test("本月报告界面展示汇总、状态筛选和导出入口", () => {
+test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   const ui = new AlertUI({
     onOpen: () => ui.open(),
     onMonthlyReport: () => undefined,
     onMonthlyReportClose: () => undefined
   });
+  const firstStudent = {
+    studentId: "1001",
+    studentName: "测试学员",
+    campId: "camp-1",
+    campName: "测试营期",
+    classId: "class-a",
+    className: "A班"
+  };
+  const firstLesson = {
+    ...firstStudent,
+    lessonId: "lesson-1",
+    lessonName: "P1-基础练习",
+    lessonEndedAt: "2026-12-03T10:00:00+08:00"
+  };
+  const afterClass = {
+    ...firstLesson,
+    category: "homework",
+    categoryLabel: "课后作业",
+    status: "unsubmitted",
+    statusLabel: "未提交",
+    submitted: 0,
+    passed: 0,
+    total: 2
+  };
   ui.mount();
   ui.update({
     monthlyReport: {
       active: true,
       filter: "unsubmitted",
       rows: [
+        { ...afterClass, workType: "OJ题" },
+        { ...afterClass, workType: "客观题", total: 3 },
         {
-          studentId: "1001",
-          studentName: "测试学员",
-          campName: "测试营期",
-          className: "A班",
-          lessonName: "P1",
-          lessonEndedAt: "2026-12-03T10:00:00+08:00",
-          categoryLabel: "课后作业",
+          ...afterClass,
+          lessonId: "lesson-2",
+          lessonName: "P2-综合练习",
+          lessonEndedAt: "2026-12-04T10:00:00+08:00",
+          category: "inclass",
+          categoryLabel: "课中作业",
           workType: "OJ题",
-          status: "unsubmitted",
-          statusLabel: "未提交",
-          submitted: 0,
-          passed: 0,
-          total: 2
+          total: 3
         },
         {
+          ...firstLesson,
+          category: "inclass",
+          categoryLabel: "课中作业",
+          workType: "创作题",
+          status: "unpassed",
+          statusLabel: "已提交未通过",
+          submitted: 1,
+          passed: 0,
+          total: 1
+        },
+        {
+          ...firstLesson,
           studentId: "1002",
-          studentName: "另一学员",
-          campName: "测试营期",
+          classId: "class-b",
           className: "B班",
-          lessonName: "P1",
-          lessonEndedAt: "2026-12-03T10:00:00+08:00",
+          category: "inclass",
           categoryLabel: "课中作业",
           workType: "创作题",
           status: "unpassed",
@@ -768,10 +799,10 @@ test("本月报告界面展示汇总、状态筛选和导出入口", () => {
         generatedAt: "2026-12-04T12:00:00.000Z",
         campCount: 1,
         classCount: 2,
-        lessonCount: 1,
+        lessonCount: 2,
         scannedStudentCount: 20,
-        unsubmittedCount: 1,
-        unpassedCount: 1,
+        unsubmittedCount: 3,
+        unpassedCount: 2,
         warnings: []
       },
       history: [
@@ -785,7 +816,7 @@ test("本月报告界面展示汇总、状态筛选和导出入口", () => {
   });
   ok(ui.root.textContent.includes("2026年12月未完成作业"));
   ok(ui.root.textContent.includes("测试学员"));
-  equal(ui.visibleMonthlyRows().map((row) => row.studentId), ["1001"]);
+  equal(ui.visibleMonthlyRows().map((row) => row.studentId), ["1001", "1001", "1001"]);
   ok(Boolean(ui.root.querySelector("[data-copy-ids]")));
   ok(Boolean(ui.root.querySelector("[data-export-excel]")));
   equal(ui.root.querySelectorAll("[data-monthly-history] option").length, 2);
@@ -793,13 +824,20 @@ test("本月报告界面展示汇总、状态筛选和导出入口", () => {
   const table = ui.root.querySelector(".crm-alert-monthly-table");
   const header = table.querySelector("th");
   const row = table.tBodies[0].rows[0];
-  equal(row.cells.length, 5);
+  equal(table.tBodies[0].rows.length, 1);
+  equal(row.cells.length, 3);
   equal(row.cells[0].querySelector("strong").textContent, "测试学员");
   equal(row.cells[0].querySelector(".crm-alert-student-id").textContent, "1001");
-  equal(row.cells[1].querySelector("small").textContent, "测试营期");
-  equal(row.cells[2].querySelector("strong").textContent, "P1");
-  equal([...row.cells[4].querySelectorAll(".crm-alert-lesson-badge")].map((badge) => badge.textContent), ["未提交", "完成 0/2", "通过 0/2"]);
-  equal(header.textContent, "学生信息");
+  equal(row.cells[1].querySelector(".crm-alert-lesson-issue strong").textContent, "P2-综合练习");
+  equal(row.cells[2].querySelectorAll(".crm-alert-lesson-issue").length, 1);
+  equal(row.cells[2].querySelector(".crm-alert-lesson-issue strong").textContent, "P1-基础练习");
+  ok(row.cells[2].textContent.includes("测试营期"));
+  ok(row.cells[2].textContent.includes("A班"));
+  const badges = [...row.cells[2].querySelectorAll(".crm-alert-lesson-badge")].map((badge) => badge.textContent);
+  ok(badges.some((label) => label.includes("OJ")));
+  ok(badges.some((label) => label.includes("客观题")));
+  ok(row.cells[2].textContent.includes("0/2"));
+  equal([...table.querySelectorAll("th")].map((cell) => cell.textContent), ["学生信息", "课中作业未完成课节", "课后作业未完成课节"]);
   equal(getComputedStyle(header).position, "sticky");
   equal(getComputedStyle(header).textAlign, "left");
   equal(getComputedStyle(row.cells[0]).verticalAlign, "top");
@@ -808,7 +846,8 @@ test("本月报告界面展示汇总、状态筛选和导出入口", () => {
   const region = table.closest(".crm-alert-student-table-wrap");
   const compact = matchMedia("(max-width: 720px)").matches;
   const scrollport = compact ? region : table.closest(".crm-alert-body");
-  equal(region.scrollWidth > region.clientWidth, compact && region.clientWidth < 690);
+  if (!compact) equal(region.scrollWidth, region.clientWidth);
+  const horizontalOffset = Math.min(60, region.scrollWidth - region.clientWidth);
   for (let index = 0; index < 24; index += 1) table.tBodies[0].append(row.cloneNode(true));
   scrollport.scrollTop = header.getBoundingClientRect().top - scrollport.getBoundingClientRect().top + 60;
   ok(Math.abs(header.getBoundingClientRect().top - scrollport.getBoundingClientRect().top) <= 2, "月报表头应固定在实际滚动区域顶部");
@@ -818,14 +857,21 @@ test("本月报告界面展示汇总、状态筛选和导出入口", () => {
   equal(getComputedStyle(history.parentElement).display, "grid");
   equal(history.getBoundingClientRect().top === query.getBoundingClientRect().top, !matchMedia("(max-width: 420px)").matches);
   history.value = "0";
-  if (compact && region.scrollWidth > region.clientWidth) region.scrollLeft = 60;
+  if (horizontalOffset > 0) region.scrollLeft = horizontalOffset;
   ui.renderActiveResults();
   equal(ui.root.querySelector("[data-monthly-history]").value, "0");
-  if (compact && region.scrollWidth > region.clientWidth) {
-    equal(ui.root.querySelector(".crm-alert-student-table-wrap").scrollLeft, 60);
+  if (horizontalOffset > 0) {
+    equal(ui.root.querySelector(".crm-alert-student-table-wrap").scrollLeft, horizontalOffset);
   }
   ui.root.querySelector('[data-monthly-filter="unpassed"]').click();
   equal(ui.root.querySelector(".crm-alert-monthly-status--unpassed").textContent, "已提交未通过");
+  equal(ui.root.querySelectorAll(".crm-alert-monthly-table tbody tr").length, 2);
+  ok(!ui.root.querySelector(".crm-alert-monthly-table tbody").textContent.includes("P2-综合练习"));
+  ui.root.querySelector('[data-monthly-filter="all"]').click();
+  const allRows = [...ui.root.querySelectorAll(".crm-alert-monthly-table tbody tr")];
+  equal(allRows.map((item) => item.querySelector(".crm-alert-student-id").textContent).sort(), ["1001", "1002"]);
+  const firstStudentRow = allRows.find((item) => item.querySelector(".crm-alert-student-id").textContent === "1001");
+  equal([...firstStudentRow.cells[1].querySelectorAll(".crm-alert-lesson-issue strong")].map((lesson) => lesson.textContent), ["P2-综合练习", "P1-基础练习"]);
   ui.triggerAnchorObserver?.disconnect();
   ui.root.remove();
 });
@@ -916,7 +962,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.4.8");
+  equal(manifest.version, "1.4.9");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [

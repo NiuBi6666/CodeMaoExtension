@@ -495,8 +495,7 @@
   padding-top: 8px;
   border-top: 1px solid #e2e8f0;
 }
-.crm-alert-lesson-issue > small,
-.crm-alert-student-table .crm-alert-table-secondary {
+.crm-alert-lesson-issue > small {
   display: block;
   margin-top: 2px;
   color: #94a3b8;
@@ -582,7 +581,7 @@
   border-color: var(--crm-alert-blue);
   outline: 2px solid rgba(22, 119, 255, 0.1);
 }
-.crm-alert-monthly-table .crm-alert-lesson-badges { margin-top: 0; }
+.crm-alert-monthly-work-type { font-weight: 600; color: #334155; }
 .crm-alert-monthly-status--unsubmitted { background: #fef2f2; color: #b91c1c; }
 .crm-alert-monthly-status--unpassed { background: #fff4e5; color: #9a4b13; }
 
@@ -603,6 +602,7 @@
   .crm-alert-result-actions { min-width: 0; max-width: 100%; flex-wrap: wrap; }
   .crm-alert-student-table-wrap { max-height: 65vh; overflow: auto; }
   .crm-alert-student-table { min-width: 690px; }
+  .crm-alert-monthly-table { min-width: 560px; }
   .crm-alert-monthly-intro { align-items: stretch; flex-direction: column; gap: 9px; }
   .crm-alert-monthly-controls { flex: auto; }
 }

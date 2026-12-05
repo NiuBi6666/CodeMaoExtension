@@ -160,6 +160,28 @@ function sortIssuesByLessonDescending(issues) {
     .map(({ issue }) => issue);
 }
 
+function groupMonthlyRowsByStudent(rows) {
+  const students = new Map();
+  for (const row of rows) {
+    const studentId = String(row.studentId ?? "").trim();
+    const studentKey = studentId || Symbol();
+    if (!students.has(studentKey)) {
+      students.set(studentKey, { studentId, studentName: row.studentName, inclass: new Map(), homework: new Map() });
+    }
+    const student = students.get(studentKey);
+    const isInClass = row.category === "inclass" || (!row.category && row.categoryLabel === "课中作业");
+    const lessons = isInClass ? student.inclass : student.homework;
+    const lessonKey = JSON.stringify([
+      row.campId || row.campName,
+      row.classId || row.className,
+      row.lessonId || [row.lessonName, row.lessonEndedAt]
+    ]);
+    if (!lessons.has(lessonKey)) lessons.set(lessonKey, { ...row, tasks: [] });
+    lessons.get(lessonKey).tasks.push(row);
+  }
+  return [...students.values()];
+}
+
 export function groupIssuesByStudent(issues) {
   const groups = new Map();
   for (const issue of sortIssuesByStudentId(issues)) {
@@ -604,38 +626,46 @@ export class AlertUI {
     } else if (!meta.generatedAt && !this.state.loading) {
       target.innerHTML = '<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>点击“重新查询本月”读取全部在读班级。</span></div>';
     } else {
-      const ids = [...new Set(visible.map((row) => row.studentId).filter(Boolean))];
+      const students = groupMonthlyRowsByStudent(visible);
+      const idCount = students.filter((student) => student.studentId).length;
       target.innerHTML = `
         <div class="crm-alert-result-heading">
-          <div class="crm-alert-result-title"><strong>本月作业明细</strong><span>${visible.length} 条 · ${ids.length} 名学员</span></div>
-          ${this.renderResultActions(`复制去重 ID（${ids.length}）`)}
+          <div class="crm-alert-result-title"><strong>本月作业明细</strong><span>${students.length} 名学员 · ${visible.length} 条题型明细</span></div>
+          ${this.renderResultActions(`复制去重 ID（${idCount}）`)}
         </div>
         <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="本月作业明细表" tabindex="0">
           <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table">
-            <colgroup><col class="crm-alert-student-column"><col span="4"></colgroup>
-            <thead><tr><th scope="col">学生信息</th><th scope="col">营期 / 班级</th><th scope="col">课节</th><th scope="col">作业</th><th scope="col">状态与进度</th></tr></thead>
-            <tbody>${visible.map((row) => this.renderMonthlyRow(row)).join("")}</tbody>
+            <colgroup><col class="crm-alert-student-column"><col span="2"></colgroup>
+            <thead><tr><th scope="col">学生信息</th><th scope="col">课中作业未完成课节</th><th scope="col">课后作业未完成课节</th></tr></thead>
+            <tbody>${students.map((student) => this.renderMonthlyRow(student)).join("")}</tbody>
           </table>
         </div>`;
     }
   }
 
-  renderMonthlyRow(row) {
-    const detailCell = (title, subtitle) => `<td>
-      ${title ? `<strong>${escapeHtml(title)}</strong>` : EMPTY_TABLE_CELL}
-      ${subtitle ? `<small class="crm-alert-table-secondary">${escapeHtml(subtitle)}</small>` : ""}
-    </td>`;
+  renderMonthlyRow(student) {
     return `<tr>
-      ${this.renderStudentInfo(row)}
-      ${detailCell(row.className, row.campName)}
-      ${detailCell(row.lessonName, row.lessonEndedAt && formatDate(row.lessonEndedAt))}
-      ${detailCell(row.categoryLabel, row.workType || "作业")}
-      <td><div class="crm-alert-lesson-badges">
-        <span class="crm-alert-lesson-badge crm-alert-monthly-status--${escapeHtml(row.status)}">${escapeHtml(row.statusLabel)}</span>
-        <span class="crm-alert-lesson-badge">完成 ${escapeHtml(row.submitted)}/${escapeHtml(row.total)}</span>
-        <span class="crm-alert-lesson-badge">通过 ${escapeHtml(row.passed)}/${escapeHtml(row.total)}</span>
-      </div></td>
+      ${this.renderStudentInfo(student)}
+      <td>${this.renderMonthlyLessons(student.inclass) || EMPTY_TABLE_CELL}</td>
+      <td>${this.renderMonthlyLessons(student.homework) || EMPTY_TABLE_CELL}</td>
     </tr>`;
+  }
+
+  renderMonthlyLessons(lessons) {
+    return sortIssuesByLessonDescending([...lessons.values()]).map((lesson) => {
+      const location = [lesson.campName, lesson.className].filter(Boolean).join(" / ");
+      const details = [location, lesson.lessonEndedAt && formatDate(lesson.lessonEndedAt)].filter(Boolean).join(" · ");
+      return `<div class="crm-alert-lesson-issue">
+        <strong>${escapeHtml(lesson.lessonName || "未命名课节")}</strong>
+        ${details ? `<small>${escapeHtml(details)}</small>` : ""}
+        ${lesson.tasks.map((task) => `<div class="crm-alert-lesson-badges">
+          <span class="crm-alert-lesson-badge crm-alert-monthly-work-type">${escapeHtml(task.workType || "作业")}</span>
+          <span class="crm-alert-lesson-badge crm-alert-monthly-status--${escapeHtml(task.status)}">${escapeHtml(task.statusLabel)}</span>
+          <span class="crm-alert-lesson-badge">完成 ${escapeHtml(task.submitted)}/${escapeHtml(task.total)}</span>
+          <span class="crm-alert-lesson-badge">通过 ${escapeHtml(task.passed)}/${escapeHtml(task.total)}</span>
+        </div>`).join("")}
+      </div>`;
+    }).join("");
   }
 
   visibleMonthlyRows() {
