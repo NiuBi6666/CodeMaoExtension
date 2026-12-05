@@ -31,7 +31,7 @@ import {
 } from "../src/crm-adapter.js";
 import { createXlsxWorkbook } from "../src/xlsx-exporter.js";
 import { loadMonthlyReportHistory, saveMonthlyReportHistory } from "../src/storage.js";
-import { AlertUI } from "../src/ui.js";
+import { AlertUI, groupIssuesByStudent } from "../src/ui.js";
 import {
   classifyMonthlyHomeworkRows,
   currentShanghaiMonthKey,
@@ -607,6 +607,84 @@ test("重新加载前会提交当前姓名或 ID 搜索条件", () => {
   equal(refreshedQueries, ["凡叶"]);
 });
 
+test("作业明细按学生合并并按课节倒序列出未完成课程", () => {
+  const grouped = groupIssuesByStudent([
+    {
+      id: "c:p71:100:a",
+      studentId: "100",
+      studentName: "小明",
+      lessonName: "P71-递归算法（二）",
+      lessonEndedAt: "2026-12-01T10:00:00+08:00",
+      issueTypes: ["homework"]
+    },
+    {
+      id: "c:p72:100:a",
+      studentId: "100",
+      studentName: "小明",
+      lessonName: "P72-综合练习（一）",
+      lessonEndedAt: "2026-12-03T10:00:00+08:00",
+      issueTypes: ["inclass", "extension"]
+    },
+    {
+      id: "c:p70:200:a",
+      studentId: "200",
+      studentName: "小红",
+      lessonName: "P70-递归算法（一）",
+      lessonEndedAt: "2026-11-29T10:00:00+08:00",
+      issueTypes: ["absence"]
+    }
+  ]);
+
+  equal(grouped.map((student) => student.studentId), ["200", "100"]);
+  equal(grouped[1].inclass.map((issue) => issue.lessonName), ["P72-综合练习（一）"]);
+  equal(grouped[1].homework.map((issue) => issue.lessonName), ["P71-递归算法（二）"]);
+  equal(grouped[1].extension.map((issue) => issue.lessonName), ["P72-综合练习（一）"]);
+  equal(grouped[0].other.map((issue) => issue.lessonName), ["P70-递归算法（一）"]);
+});
+
+test("作业明细表将同一学生的多节课渲染在同一行", () => {
+  const ui = new AlertUI({});
+  ui.mount();
+  try {
+    ui.update({
+      catalog: {
+        camps: [{ value: "c", label: "测试营期" }],
+        classes: [{ value: '["c","a"]', crmId: "a", campId: "c", label: "测试班" }],
+        lessons: []
+      },
+      selection: { campIds: ["c"], classIds: ['["c","a"]'], lessonIds: ["p71", "p72"] },
+      meta: { refreshedAt: "2026-12-05T10:00:00.000Z" },
+      issues: [
+        {
+          id: "c:p71:100:a",
+          studentId: "100",
+          studentName: "小明",
+          lessonName: "P71-递归算法（二）",
+          issueTypes: ["homework"],
+          incompleteHomework: [{ type: "OJ题", submitted: 2, passed: 1, total: 3 }]
+        },
+        {
+          id: "c:p72:100:a",
+          studentId: "100",
+          studentName: "小明",
+          lessonName: "P72-综合练习（一）",
+          issueTypes: ["inclass"],
+          incompleteInClassHomework: [{ type: "客观题", submitted: 1, passed: 1, total: 2 }]
+        }
+      ]
+    });
+    const rows = ui.root.querySelectorAll(".crm-alert-student-table tbody tr");
+    equal(rows.length, 1);
+    const cells = rows[0].querySelectorAll("td");
+    equal(cells.length, 6);
+    ok(cells[2].textContent.includes("P72-综合练习（一）"));
+    ok(cells[3].textContent.includes("P71-递归算法（二）"));
+  } finally {
+    ui.triggerAnchorObserver?.disconnect();
+    ui.root.remove();
+  }
+});
+
 test("本月报告界面展示汇总、状态筛选和导出入口", () => {
   const ui = new AlertUI({
     onOpen: () => ui.open(),
@@ -766,7 +844,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.4.5");
+  equal(manifest.version, "1.4.6");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [

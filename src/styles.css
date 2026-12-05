@@ -444,6 +444,35 @@
 .crm-alert-homework-details span { display: block; overflow-wrap: anywhere; }
 .crm-alert-homework-details strong { color: #8b4a00; font-size: 12px; }
 .crm-alert-homework-details span { margin-top: 2px; }
+.crm-alert-student-table { min-width: 1260px; }
+.crm-alert-student-table th:nth-child(1) { width: 110px; }
+.crm-alert-student-table th:nth-child(2) { width: 100px; }
+.crm-alert-student-table th:nth-child(3) { width: 270px; }
+.crm-alert-student-table th:nth-child(4) { width: 270px; }
+.crm-alert-student-table th:nth-child(5) { width: 270px; }
+.crm-alert-student-table th:nth-child(6) { width: 240px; }
+.crm-alert-student-table td:nth-child(n+3) { text-align: left; vertical-align: top; }
+.crm-alert-student-table tbody tr { background: #fff; }
+.crm-alert-lesson-list {
+  --crm-alert-lesson-accent: #8c9aaa;
+  display: grid;
+  gap: 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--crm-alert-lesson-accent);
+}
+.crm-alert-lesson-list--inclass { --crm-alert-lesson-accent: #d99122; }
+.crm-alert-lesson-list--homework { --crm-alert-lesson-accent: var(--crm-alert-amber); }
+.crm-alert-lesson-list--extension { --crm-alert-lesson-accent: var(--crm-alert-green); }
+.crm-alert-lesson-list--other { --crm-alert-lesson-accent: var(--crm-alert-cyan); }
+.crm-alert-lesson-issue { min-width: 0; padding: 1px 0 7px; }
+.crm-alert-lesson-issue + .crm-alert-lesson-issue { padding-top: 7px; border-top: 1px dashed #e5e9ee; }
+.crm-alert-lesson-issue:last-child { padding-bottom: 1px; }
+.crm-alert-lesson-issue strong,
+.crm-alert-lesson-issue small,
+.crm-alert-lesson-issue span { display: block; overflow-wrap: anywhere; }
+.crm-alert-lesson-issue strong { color: #263342; font-size: 12px; line-height: 18px; }
+.crm-alert-lesson-issue small { margin: 1px 0 3px; color: var(--crm-alert-muted); font-size: 11px; line-height: 16px; }
+.crm-alert-lesson-issue span { margin-top: 2px; color: #4e5969; }
 .crm-alert-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .crm-alert-tag { display: inline-flex; min-height: 22px; padding: 1px 6px; border-radius: 3px; align-items: center; }
 .crm-alert-tag--absence { background: #fff1f0; color: #cf1322; }

@@ -25,8 +25,14 @@ const FILTER_LABELS = {
   transfer: "调课"
 };
 
-const EXPORT_HEADERS = ["学生 ID", "学生名字", "课节", "课中作业", "课后作业", "课后拓展"];
+const EXPORT_HEADERS = ["学生 ID", "学生名字", "课中作业未完成课节", "课后作业未完成课节", "课后拓展未完成课节", "旷课 / 调课课节"];
 const MONTHLY_EXPORT_HEADERS = ["学生 ID", "学生名字", "营期", "班级", "课节", "上课时间", "作业类别", "题型", "状态", "完成进度", "通过进度"];
+
+const HOMEWORK_GROUPS = {
+  inclass: { items: "inClassHomework", incomplete: "incompleteInClassHomework" },
+  homework: { items: "homework", incomplete: "incompleteHomework" },
+  extension: { items: "extensions", incomplete: "incompleteExtensions" }
+};
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -117,6 +123,64 @@ function lessonOptionsDescending(options) {
       return left.index - right.index;
     })
     .map(({ option }) => option);
+}
+
+function lessonSequence(value) {
+  const match = String(value || "").match(/\bP\s*0*(\d+)\b/i);
+  return match ? Number(match[1]) : null;
+}
+
+function sortIssuesByLessonDescending(issues) {
+  return (issues || [])
+    .map((issue, index) => ({ issue, index, sequence: lessonSequence(issue.lessonName) }))
+    .sort((left, right) => {
+      if (left.sequence !== null && right.sequence !== null && left.sequence !== right.sequence) {
+        return right.sequence - left.sequence;
+      }
+      if (left.sequence !== null) return -1;
+      if (right.sequence !== null) return 1;
+      const leftTime = parseDate(left.issue.lessonEndedAt)?.getTime() ?? Number.NEGATIVE_INFINITY;
+      const rightTime = parseDate(right.issue.lessonEndedAt)?.getTime() ?? Number.NEGATIVE_INFINITY;
+      if (leftTime !== rightTime) return rightTime - leftTime;
+      return left.index - right.index;
+    })
+    .map(({ issue }) => issue);
+}
+
+export function groupIssuesByStudent(issues) {
+  const groups = new Map();
+  for (const issue of sortIssuesByStudentId(issues)) {
+    const studentId = String(issue.studentId || "").trim();
+    const key = studentId || `issue:${issue.id || groups.size}`;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        studentId,
+        studentName: issue.studentName || "",
+        issues: [],
+        inclass: [],
+        homework: [],
+        extension: [],
+        other: []
+      });
+    }
+    const group = groups.get(key);
+    if (!group.studentName && issue.studentName) group.studentName = issue.studentName;
+    group.issues.push(issue);
+    const issueTypes = issue.issueTypes || [];
+    for (const type of ["inclass", "homework", "extension"]) {
+      if (issueTypes.includes(type)) group[type].push(issue);
+    }
+    if (issueTypes.some((type) => type === "absence" || type === "transfer" || type === "mismatch")) {
+      group.other.push(issue);
+    }
+  }
+  return [...groups.values()].map((group) => ({
+    ...group,
+    inclass: sortIssuesByLessonDescending(group.inclass),
+    homework: sortIssuesByLessonDescending(group.homework),
+    extension: sortIssuesByLessonDescending(group.extension),
+    other: sortIssuesByLessonDescending(group.other)
+  }));
 }
 
 export class AlertUI {
@@ -694,50 +758,108 @@ export class AlertUI {
       return;
     }
     const visible = this.visibleIssues();
-    if (!this.state.loading && !this.state.error && !visible.length) {
+    const students = groupIssuesByStudent(visible);
+    if (!this.state.loading && !this.state.error && !students.length) {
       target.innerHTML = '<div class="crm-alert-empty"><strong>没有符合条件的作业明细</strong><span>可以调整筛选条件或刷新数据。</span></div>';
       return;
     }
     target.innerHTML = `
       <div class="crm-alert-result-heading">
-        <div class="crm-alert-result-title"><strong>作业明细</strong><span>${visible.length} 条</span></div>
+        <div class="crm-alert-result-title"><strong>作业明细</strong><span>${students.length} 名学生 · ${visible.length} 条异常记录</span></div>
         <div class="crm-alert-result-actions">
           <button type="button" data-copy-ids>${escapeHtml(this.copyFeedback || `复制当前结果 ID（${uniqueStudentIds(visible).length}）`)}</button>
           <button type="button" data-export-excel>${escapeHtml(this.exportFeedback || "导出 Excel")}</button>
         </div>
       </div>
       <div class="crm-alert-table-wrap">
-        <table class="crm-alert-table">
-          <thead><tr><th>学生 ID</th><th>学生名字</th><th>${this.combinedScope() ? "课节 / 营期 / 班级" : "课节"}</th><th>课中作业</th><th>课后作业</th><th>课后拓展</th></tr></thead>
-          <tbody>${visible.map((issue) => this.renderRow(issue)).join("")}</tbody>
+        <table class="crm-alert-table crm-alert-student-table">
+          <thead><tr><th>学生 ID</th><th>学生名字</th><th>课中作业未完成课节</th><th>课后作业未完成课节</th><th>课后拓展未完成课节</th><th>旷课 / 调课课节</th></tr></thead>
+          <tbody>${students.map((student) => this.renderStudentRow(student)).join("")}</tbody>
         </table>
       </div>`;
   }
 
-  renderRow(issue) {
-    const inClassDetails = this.renderTaskDetails("课中作业", issue.inClassHomework);
-    const homeworkDetails = this.renderTaskDetails("课后作业", issue.homework);
-    const extensionDetails = this.renderTaskDetails("课后拓展", issue.extensions);
-    const { camp, className } = this.combinedScope() ? this.issueLocation(issue) : {};
-    const location = [camp, className].filter(Boolean).join(" / ");
+  renderStudentRow(student) {
     return `<tr>
-      <td><strong>${escapeHtml(issue.studentId || "--")}</strong></td>
-      <td><strong>${escapeHtml(issue.studentName || "未命名学员")}</strong></td>
-      <td><strong>${escapeHtml(issue.lessonName || "--")}</strong>${location ? `<small>${escapeHtml(location)}</small>` : ""}</td>
-      <td>${inClassDetails || "--"}</td>
-      <td>${homeworkDetails || "--"}</td>
-      <td>${extensionDetails || "--"}<small>更新 ${escapeHtml(formatDate(issue.dataUpdatedAt))}</small></td>
+      <td><strong>${escapeHtml(student.studentId || "--")}</strong></td>
+      <td><strong>${escapeHtml(student.studentName || "未命名学员")}</strong></td>
+      <td>${this.renderHomeworkLessons(student.inclass, "inclass") || "--"}</td>
+      <td>${this.renderHomeworkLessons(student.homework, "homework") || "--"}</td>
+      <td>${this.renderHomeworkLessons(student.extension, "extension") || "--"}</td>
+      <td>${this.renderOtherLessons(student.other) || "--"}</td>
     </tr>`;
   }
 
-  renderTaskDetails(label, items = []) {
-    const details = taskDetailLines(items);
-    if (!details.length) return "";
-    return `<div class="crm-alert-homework-details"><strong>${escapeHtml(label)}</strong>${details.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}</div>`;
+  issueTaskItems(issue, category) {
+    const config = HOMEWORK_GROUPS[category];
+    if (!config) return [];
+    return Array.isArray(issue[config.incomplete]) ? issue[config.incomplete] : (issue[config.items] || []);
+  }
+
+  issueLocationLabel(issue) {
+    if (!this.combinedScope()) return "";
+    const { camp, className } = this.issueLocation(issue);
+    return [camp, className].filter(Boolean).join(" / ");
+  }
+
+  renderHomeworkLessons(issues, category) {
+    if (!issues.length) return "";
+    const blocks = issues.map((issue) => {
+      const details = taskDetailLines(this.issueTaskItems(issue, category));
+      const location = this.issueLocationLabel(issue);
+      return `<div class="crm-alert-lesson-issue">
+        <strong>${escapeHtml(issue.lessonName || "未命名课节")}</strong>
+        ${location ? `<small>${escapeHtml(location)}</small>` : ""}
+        ${details.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}
+      </div>`;
+    }).join("");
+    return `<div class="crm-alert-lesson-list crm-alert-lesson-list--${escapeHtml(category)}">${blocks}</div>`;
+  }
+
+  renderOtherLessons(issues) {
+    if (!issues.length) return "";
+    const blocks = issues.map((issue) => {
+      const types = issue.issueTypes || [];
+      const labels = [];
+      if (types.includes("absence")) labels.push("旷课");
+      if (types.includes("transfer")) labels.push("已调课");
+      if (types.includes("mismatch")) labels.push("调课待确认");
+      const location = this.issueLocationLabel(issue);
+      return `<div class="crm-alert-lesson-issue">
+        <strong>${escapeHtml(issue.lessonName || "未命名课节")}</strong>
+        ${location ? `<small>${escapeHtml(location)}</small>` : ""}
+        <span>${escapeHtml(labels.join("、") || "其他异常")}</span>
+      </div>`;
+    }).join("");
+    return `<div class="crm-alert-lesson-list crm-alert-lesson-list--other">${blocks}</div>`;
   }
 
   visibleIssues() {
     return sortIssuesByStudentId(filterIssues(this.state.issues, this.state.filters));
+  }
+
+  exportHomeworkLessons(issues, category) {
+    if (!issues.length) return "--";
+    return issues.map((issue) => {
+      const location = this.issueLocationLabel(issue);
+      return [
+        issue.lessonName || "未命名课节",
+        location,
+        ...taskDetailLines(this.issueTaskItems(issue, category))
+      ].filter(Boolean).join("\n");
+    }).join("\n\n");
+  }
+
+  exportOtherLessons(issues) {
+    if (!issues.length) return "--";
+    return issues.map((issue) => {
+      const types = issue.issueTypes || [];
+      const labels = [];
+      if (types.includes("absence")) labels.push("旷课");
+      if (types.includes("transfer")) labels.push("已调课");
+      if (types.includes("mismatch")) labels.push("调课待确认");
+      return [issue.lessonName || "未命名课节", this.issueLocationLabel(issue), labels.join("、")].filter(Boolean).join("\n");
+    }).join("\n\n");
   }
 
   async copyVisibleStudentIds() {
@@ -790,22 +912,18 @@ export class AlertUI {
         sheetName = "本月未完成作业";
         filenameParts = ["CRM本月作业报告", report.meta?.monthLabel, exportTimestamp()];
       } else {
-        const combined = this.combinedScope();
-        headers = combined ? [...EXPORT_HEADERS.slice(0, 2), "营期", "上课班级", ...EXPORT_HEADERS.slice(2)] : EXPORT_HEADERS;
-        rows = visible.map((issue) => {
-          const { camp, className } = combined ? this.issueLocation(issue) : {};
-          const extensionDetails = taskDetailLines(issue.extensions).join("\n") || "--";
-          return [
-            String(issue.studentId || "--"),
-            issue.studentName || "未命名学员",
-            ...(combined ? [camp || "--", className || "--"] : []),
-            issue.lessonName || "--",
-            taskDetailLines(issue.inClassHomework).join("\n") || "--",
-            taskDetailLines(issue.homework).join("\n") || "--",
-            `${extensionDetails}\n更新 ${formatDate(issue.dataUpdatedAt)}`
-          ];
-        });
+        const students = groupIssuesByStudent(visible);
+        headers = EXPORT_HEADERS;
+        rows = students.map((student) => [
+          String(student.studentId || "--"),
+          student.studentName || "未命名学员",
+          this.exportHomeworkLessons(student.inclass, "inclass"),
+          this.exportHomeworkLessons(student.homework, "homework"),
+          this.exportHomeworkLessons(student.extension, "extension"),
+          this.exportOtherLessons(student.other)
+        ]);
         sheetName = "作业明细";
+        const combined = this.combinedScope();
         const campLabel = combined ? "多营期班级" : this.selectedOptionLabel(this.state.catalog.camps, selectedScopeIds(this.state.selection, "camp")[0]);
         const classLabel = combined ? "" : this.selectedOptionLabel(this.state.catalog.classes, selectedScopeIds(this.state.selection, "class")[0]);
         const filterLabel = FILTER_LABELS[this.state.filters.type] || "全部";
@@ -822,7 +940,9 @@ export class AlertUI {
       anchor.click();
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 0);
-      this.exportFeedback = `已导出 ${visible.length} 条`;
+      this.exportFeedback = monthlyActive
+        ? `已导出 ${visible.length} 条`
+        : `已导出 ${groupIssuesByStudent(visible).length} 名学生`;
     } catch {
       this.exportFeedback = "导出失败，请重试";
     }
