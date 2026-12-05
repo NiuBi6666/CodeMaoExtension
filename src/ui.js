@@ -50,16 +50,15 @@ function escapeHtml(value) {
     .replace(/'/g, "&#039;");
 }
 
-function formatDate(value) {
+function formatDate(value, { dateOnly = false, includeYear = false } = {}) {
   const date = parseDate(value);
   if (!date) return value || "--";
   return new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",
+    ...(includeYear ? { year: "numeric" } : {}),
     month: "2-digit",
     day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
+    ...(!dateOnly ? { hour: "2-digit", minute: "2-digit", hour12: false } : {})
   }).format(date);
 }
 
@@ -253,7 +252,10 @@ export class AlertUI {
       <div class="crm-alert-backdrop" hidden></div>
       <aside class="crm-alert-drawer" role="dialog" aria-modal="true" aria-label="作业统计" aria-hidden="true">
         <header class="crm-alert-header">
-          <div><h2>作业统计</h2></div>
+          <div class="crm-alert-header__title">
+            <h2>作业统计</h2>
+            <span class="crm-alert-monthly-caption" hidden></span>
+          </div>
           <div class="crm-alert-header__actions">
             <button type="button" data-action="monthly-report" aria-pressed="false">本月未交作业</button>
             <button class="crm-alert-icon-button" type="button" data-action="close" title="关闭" aria-label="关闭">×</button>
@@ -558,6 +560,7 @@ export class AlertUI {
     const monthlyActive = Boolean(this.state.monthlyReport?.active);
     this.root.classList.toggle("is-monthly-report", monthlyActive);
     this.root.querySelector('.crm-alert-header [data-action="monthly-report"]').setAttribute("aria-pressed", String(monthlyActive));
+    this.root.querySelector(".crm-alert-monthly-caption").hidden = !monthlyActive;
     this.renderStatus();
     if (monthlyActive) {
       this.renderMonthlyReport();
@@ -578,6 +581,8 @@ export class AlertUI {
     const rows = report.rows || [];
     const meta = report.meta || {};
     const uniqueStudents = new Set(rows.map((row) => row.studentId).filter(Boolean));
+    this.root.querySelector(".crm-alert-monthly-caption").textContent =
+      `${meta.monthLabel || "本月"}未完成作业 · 全部在读营期与班级 · 已排除课后拓展`;
 
     this.root.querySelector(".crm-alert-summary").innerHTML = `
       <div class="crm-alert-summary__item" data-monthly-metric="students"><span>涉及学员</span><strong>${uniqueStudents.size}</strong></div>
@@ -589,29 +594,26 @@ export class AlertUI {
       const label = `${entry.meta?.monthLabel || "历史报告"} · ${formatDate(entry.meta?.generatedAt || entry.savedAt)}`;
       return `<option value="${index}">${escapeHtml(label)}</option>`;
     }).join("");
+    const active = report.filter || "unsubmitted";
+    const disabled = this.state.loading ? " disabled" : "";
     this.root.querySelector(".crm-alert-filters").innerHTML = `
       <div class="crm-alert-monthly-intro">
-        <div class="crm-alert-monthly-caption">
-          <strong>${escapeHtml(meta.monthLabel || "本月")}未完成作业</strong>
-          <span>全部在读营期与班级 · 已排除课后拓展</span>
-        </div>
         <div class="crm-alert-monthly-controls">
           <select data-monthly-history aria-label="选择历史报告"><option value="">最近12次报告</option>${historyOptions}</select>
           <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员、ID、班级或课节" aria-label="搜索本月报告" enterkeyhint="search" />
         </div>
+        <div class="crm-alert-filter-actions">
+          <button type="button" data-action="monthly-back"${disabled}>返回常规查询</button>
+          <button type="button" class="is-primary" data-action="monthly-report"${disabled}>重新查询本月</button>
+        </div>
       </div>`;
 
-    const active = report.filter || "unsubmitted";
-    const disabled = this.state.loading ? " disabled" : "";
     const filterButtons = [["unsubmitted", "未提交"], ["unpassed", "已提交未通过"], ["all", "全部明细"]]
       .map(([value, label]) => `<button type="button" data-monthly-filter="${value}" class="${active === value ? "is-active" : ""}"${disabled}>${label}</button>`)
       .join("");
     this.root.querySelector(".crm-alert-segments").innerHTML = `
       <div class="crm-alert-segment-buttons">${filterButtons}</div>
-      <div class="crm-alert-filter-actions">
-        <button type="button" data-action="monthly-back"${disabled}>返回常规查询</button>
-        <button type="button" class="is-primary" data-action="monthly-report"${disabled}>重新查询本月</button>
-      </div>`;
+      <div class="crm-alert-result-heading crm-alert-monthly-result-tools"></div>`;
 
     this.renderMonthlyResults();
     const warnings = meta.warnings || [];
@@ -624,22 +626,24 @@ export class AlertUI {
     const meta = this.state.monthlyReport?.meta || {};
     const visible = this.visibleMonthlyRows();
     const target = this.root.querySelector(".crm-alert-results");
+    const tools = this.root.querySelector(".crm-alert-monthly-result-tools");
     if (!this.state.loading && !this.state.error && meta.generatedAt && !visible.length) {
+      tools.innerHTML = "";
       target.innerHTML = '<div class="crm-alert-empty"><strong>当前筛选没有未完成作业</strong><span>可以切换状态筛选，或确认本月课程是否已经结束。</span></div>';
     } else if (!meta.generatedAt && !this.state.loading) {
+      tools.innerHTML = "";
       target.innerHTML = '<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>点击“重新查询本月”读取全部在读班级。</span></div>';
     } else {
       const students = groupMonthlyRowsByStudent(visible);
       const idCount = students.filter((student) => student.studentId).length;
+      tools.innerHTML = `
+        <span class="crm-alert-monthly-result-count">${students.length} 名学员 · ${visible.length} 条明细</span>
+        ${this.renderResultActions(`复制去重 ID（${idCount}）`)}`;
       target.innerHTML = `
-        <div class="crm-alert-result-heading">
-          <div class="crm-alert-result-title"><strong>本月作业明细</strong><span>${students.length} 名学员 · ${visible.length} 条题型明细</span></div>
-          ${this.renderResultActions(`复制去重 ID（${idCount}）`)}
-        </div>
         <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="本月作业明细表" tabindex="0">
           <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table">
             <colgroup><col class="crm-alert-student-column"><col span="2"></colgroup>
-            <thead><tr><th scope="col">学生信息</th><th scope="col">课中作业未完成课节</th><th scope="col">课后作业未完成课节</th></tr></thead>
+            <thead><tr><th scope="col">学生信息</th><th scope="col">课中作业</th><th scope="col">课后作业</th></tr></thead>
             <tbody>${students.map((student) => this.renderMonthlyRow(student)).join("")}</tbody>
           </table>
         </div>`;
@@ -655,24 +659,35 @@ export class AlertUI {
   }
 
   renderMonthlyLessons(lessons) {
+    const showStatus = this.state.monthlyReport?.filter === "all";
     return sortIssuesByLessonDescending([...lessons.values()]).map((lesson) => {
       const location = [lesson.campName, lesson.className].filter(Boolean).join(" / ");
-      const details = [location, lesson.lessonEndedAt && formatDate(lesson.lessonEndedAt)].filter(Boolean).join(" · ");
-      return `<div class="crm-alert-lesson-issue">
+      const date = parseDate(lesson.lessonEndedAt);
+      const details = [location, date && formatDate(date, { includeYear: true })].filter(Boolean).join(" · ");
+      return `<div class="crm-alert-lesson-issue"${details ? ` title="${escapeHtml(details)}"` : ""}>
         <div class="crm-alert-monthly-lesson-heading">
           <strong>${escapeHtml(lesson.lessonName || "未命名课节")}</strong>
-          ${details ? `<small>${escapeHtml(details)}</small>` : ""}
+          ${date ? `<time datetime="${date.toISOString()}">${formatDate(date, { dateOnly: true })}</time>` : ""}
         </div>
-        ${lesson.tasks.map((task) => `<div class="crm-alert-lesson-badges">
-          <span class="crm-alert-lesson-badge crm-alert-monthly-work-type">${escapeHtml(task.workType || "作业")}</span>
-          <span class="crm-alert-lesson-badge crm-alert-monthly-status--${escapeHtml(task.status)}">${escapeHtml(task.statusLabel)}</span>
-          <span class="crm-alert-monthly-progress">
-            <span>完成 ${escapeHtml(task.submitted)}/${escapeHtml(task.total)}</span>
-            <span>通过 ${escapeHtml(task.passed)}/${escapeHtml(task.total)}</span>
-          </span>
-        </div>`).join("")}
+        ${lesson.tasks.map((task) => this.renderMonthlyTask(task, showStatus)).join("")}
       </div>`;
     }).join("");
+  }
+
+  renderMonthlyTask(task, showStatus) {
+    const type = String(task.workType || "作业").replace(/^OJ题$/i, "OJ");
+    const fraction = (count) => {
+      const severity = Number(task.submitted) === 0 ? "is-zero" : Number(count) < Number(task.total) ? "is-partial" : "";
+      return `<span class="${severity}">${escapeHtml(count)}/${escapeHtml(task.total)}</span>`;
+    };
+    const progress = Number(task.submitted) === Number(task.passed)
+      ? fraction(task.submitted)
+      : `<span>完成 ${fraction(task.submitted)}</span><span aria-hidden="true">·</span><span>通过 ${fraction(task.passed)}</span>`;
+    return `<div class="crm-alert-lesson-badges">
+      <span class="crm-alert-monthly-work-type">${escapeHtml(type)}</span>
+      <span class="crm-alert-monthly-progress">${progress}</span>
+      ${showStatus ? `<span class="crm-alert-lesson-badge crm-alert-monthly-status--${escapeHtml(task.status)}">${escapeHtml(task.statusLabel)}</span>` : ""}
+    </div>`;
   }
 
   visibleMonthlyRows() {
