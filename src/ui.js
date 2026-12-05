@@ -274,8 +274,8 @@ export class AlertUI {
           <section class="crm-alert-filters"></section>
           <section class="crm-alert-segments" aria-label="异常类型筛选"></section>
           <section class="crm-alert-results"></section>
-          <section class="crm-alert-notes"></section>
         </div>
+        <footer class="crm-alert-notes"></footer>
       </aside>`;
     document.body.appendChild(root);
     this.root = root;
@@ -619,7 +619,7 @@ export class AlertUI {
     const warnings = meta.warnings || [];
     this.root.querySelector(".crm-alert-notes").innerHTML = `
       ${warnings.length ? `<details><summary>${warnings.length} 条数据提示</summary><ul>${warnings.slice(0, 30).map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></details>` : ""}
-      ${meta.generatedAt ? `<p>生成时间：${escapeHtml(formatDate(meta.generatedAt))} · 扫描 ${meta.campCount || 0} 个营期、${meta.classCount || 0} 个班级、${meta.lessonCount || 0} 节已结束课程、${meta.scannedStudentCount || 0} 名学员</p>` : ""}`;
+      ${meta.generatedAt ? `<p>生成时间：${escapeHtml(formatDate(meta.generatedAt))} · 扫描 ${meta.campCount || 0} 个营期、${meta.classCount || 0} 个班级、${meta.lessonCount || 0} 节已结束课程、${meta.scannedStudentCount || 0} 名学员</p>` : ""}`.trim();
   }
 
   renderMonthlyResults() {
@@ -662,15 +662,7 @@ export class AlertUI {
     const showStatus = this.state.monthlyReport?.filter === "all";
     return sortIssuesByLessonDescending([...lessons.values()]).map((lesson) => {
       const location = [lesson.campName, lesson.className].filter(Boolean).join(" / ");
-      const date = parseDate(lesson.lessonEndedAt);
-      const details = [location, date && formatDate(date, { includeYear: true })].filter(Boolean).join(" · ");
-      return `<div class="crm-alert-lesson-issue"${details ? ` title="${escapeHtml(details)}"` : ""}>
-        <div class="crm-alert-monthly-lesson-heading">
-          <strong>${escapeHtml(lesson.lessonName || "未命名课节")}</strong>
-          ${date ? `<time datetime="${date.toISOString()}">${formatDate(date, { dateOnly: true })}</time>` : ""}
-        </div>
-        ${lesson.tasks.map((task) => this.renderMonthlyTask(task, showStatus)).join("")}
-      </div>`;
+      return this.renderLessonDetails(lesson, location, lesson.tasks.map((task) => this.renderMonthlyTask(task, showStatus)).join(""));
     }).join("");
   }
 
@@ -740,11 +732,17 @@ export class AlertUI {
     const target = this.root.querySelector(".crm-alert-filters");
     const { selection, loading } = this.state;
     target.innerHTML = `
-      <div class="crm-alert-filter-grid">
-        ${this.renderScopePicker("camp", loading)}
-        ${this.renderScopePicker("class", loading || !selectedScopeIds(selection, "camp").length)}
-        ${this.renderScopePicker("lesson", loading || !selectedScopeIds(selection, "class").length)}
-        <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员姓名或 ID" aria-label="搜索学员" enterkeyhint="search" />
+      <div class="crm-alert-query-controls">
+        <div class="crm-alert-filter-grid">
+          ${this.renderScopePicker("camp", loading)}
+          ${this.renderScopePicker("class", loading || !selectedScopeIds(selection, "camp").length)}
+          ${this.renderScopePicker("lesson", loading || !selectedScopeIds(selection, "class").length)}
+          <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员姓名或 ID" aria-label="搜索学员" enterkeyhint="search" />
+        </div>
+        <div class="crm-alert-filter-actions">
+          <button type="button" data-action="reset"${loading ? " disabled" : ""}>重置</button>
+          <button type="button" class="is-primary" data-action="refresh"${loading ? " disabled" : ""}>重新加载</button>
+        </div>
       </div>`;
     if (this.scopeMenuOpen) this.updateScopeMenuChecks();
   }
@@ -817,15 +815,14 @@ export class AlertUI {
     ).join("");
     target.innerHTML = `
       <div class="crm-alert-segment-buttons">${filterButtons}</div>
-      <div class="crm-alert-filter-actions">
-        <button type="button" data-action="reset"${disabled}>重置</button>
-        <button type="button" class="is-primary" data-action="refresh"${disabled}>重新加载</button>
-      </div>`;
+      <div class="crm-alert-result-heading crm-alert-monthly-result-tools"></div>`;
   }
 
   renderResults() {
     if (!this.root) return;
     const target = this.root.querySelector(".crm-alert-results");
+    const tools = this.root.querySelector(".crm-alert-monthly-result-tools");
+    if (tools) tools.innerHTML = "";
     if (!selectedScopeIds(this.state.selection, "camp").length && !this.state.loading) {
       target.innerHTML = '<div class="crm-alert-empty"><strong>请选择营期</strong><span>可勾选多个营期，确认后加载对应班级。</span></div>';
       return;
@@ -848,15 +845,14 @@ export class AlertUI {
       target.innerHTML = '<div class="crm-alert-empty"><strong>没有符合条件的作业明细</strong><span>可以调整筛选条件或刷新数据。</span></div>';
       return;
     }
+    if (tools) tools.innerHTML = `
+      <span class="crm-alert-monthly-result-count">${students.length} 名学生 · ${visible.length} 条记录</span>
+      ${this.renderResultActions(`复制当前结果 ID（${uniqueStudentIds(visible).length}）`)}`;
     target.innerHTML = `
-      <div class="crm-alert-result-heading">
-        <div class="crm-alert-result-title"><strong>作业明细</strong><span>${students.length} 名学生 · ${visible.length} 条异常记录</span></div>
-        ${this.renderResultActions(`复制当前结果 ID（${uniqueStudentIds(visible).length}）`)}
-      </div>
       <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="作业明细表" tabindex="0">
         <table class="crm-alert-table crm-alert-student-table">
           <colgroup><col class="crm-alert-student-column"><col span="4"></colgroup>
-          <thead><tr><th scope="col">学生信息</th><th scope="col">课中作业未完成课节</th><th scope="col">课后作业未完成课节</th><th scope="col">课后拓展未完成课节</th><th scope="col">旷课 / 调课课节</th></tr></thead>
+          <thead><tr><th scope="col">学生信息</th><th scope="col">课中作业</th><th scope="col">课后作业</th><th scope="col">课后拓展</th><th scope="col">旷课 / 调课课节</th></tr></thead>
           <tbody>${students.map((student) => this.renderStudentRow(student)).join("")}</tbody>
         </table>
       </div>`;
@@ -900,12 +896,11 @@ export class AlertUI {
 
   renderHomeworkLessons(issues, category) {
     return issues.map((issue) => {
-      const badges = taskProgress(this.issueTaskItems(issue, category)).map(({ type, passed, submitted, total }) => {
-        const label = String(type || "作业").replace(/^OJ题$/i, "OJ");
-        const completion = submitted === passed ? "" : ` · 完成 ${submitted}/${total}`;
-        return `<span class="crm-alert-lesson-badge crm-alert-lesson-badge--progress" title="${escapeHtml(`${type || "作业"}：通过 ${passed}/${total}${completion}`)}">${escapeHtml(label)} ${passed}/${total}${completion}</span>`;
-      });
-      return this.renderLessonIssue(issue, badges);
+      const { camp, className } = this.issueLocation(issue);
+      const tasks = taskProgress(this.issueTaskItems(issue, category));
+      return this.renderLessonDetails(issue, [camp, className].filter(Boolean).join(" / "), tasks.map((task) =>
+        this.renderMonthlyTask({ ...task, workType: task.type }, false)
+      ).join(""));
     }).join("");
   }
 
@@ -921,10 +916,18 @@ export class AlertUI {
   renderLessonIssue(issue, badges) {
     const { camp, className } = this.issueLocation(issue);
     const location = [camp, className].filter(Boolean).join(" / ");
-    return `<div class="crm-alert-lesson-issue">
-      <strong>${escapeHtml(issue.lessonName || "未命名课节")}</strong>
-      ${location ? `<small>${escapeHtml(location)}</small>` : ""}
-      ${badges.length ? `<div class="crm-alert-lesson-badges">${badges.join("")}</div>` : ""}
+    return this.renderLessonDetails(issue, location, badges.length ? `<div class="crm-alert-lesson-badges">${badges.join("")}</div>` : "");
+  }
+
+  renderLessonDetails(lesson, location, content) {
+    const date = parseDate(lesson.lessonEndedAt);
+    const details = [location, date && formatDate(date, { includeYear: true })].filter(Boolean).join(" · ");
+    return `<div class="crm-alert-lesson-issue"${details ? ` title="${escapeHtml(details)}"` : ""}>
+      <div class="crm-alert-monthly-lesson-heading">
+        <strong>${escapeHtml(lesson.lessonName || "未命名课节")}</strong>
+        ${date ? `<time datetime="${date.toISOString()}">${formatDate(date, { dateOnly: true })}</time>` : ""}
+      </div>
+      ${content}
     </div>`;
   }
 
@@ -1068,6 +1071,6 @@ export class AlertUI {
     const refreshedAt = this.state.meta?.refreshedAt;
     target.innerHTML = `
       ${warnings.length ? `<details><summary>${warnings.length} 条数据提示</summary><ul>${warnings.slice(0, 20).map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></details>` : ""}
-      ${refreshedAt ? `<p>最后刷新：${escapeHtml(formatDate(refreshedAt))} · CRM 实时查询</p>` : ""}`;
+      ${refreshedAt ? `<p>最后刷新：${escapeHtml(formatDate(refreshedAt))} · CRM 实时查询</p>` : ""}`.trim();
   }
 }

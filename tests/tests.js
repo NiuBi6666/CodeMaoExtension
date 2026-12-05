@@ -690,6 +690,7 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
           campId: "c",
           currentClassId: "a",
           lessonName: "P71-递归算法（二）",
+          lessonEndedAt: "2026-12-03T10:00:00+08:00",
           issueTypes: ["homework", "absence"],
           incompleteHomework: [{ type: "OJ题", submitted: 2, passed: 1, total: 3 }]
         },
@@ -698,6 +699,7 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
           studentId: "100",
           studentName: "小明",
           lessonName: "P72-综合练习（一）",
+          lessonEndedAt: "2026-12-04T10:00:00+08:00",
           issueTypes: ["inclass"],
           incompleteInClassHomework: [
             { type: "客观题", submitted: 1, passed: 1, total: 2 },
@@ -715,10 +717,18 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
     equal(cells[0].querySelector("strong").textContent, "小明");
     equal(cells[0].querySelector("small").textContent, "100");
     equal(cells[1].querySelector("strong").textContent, "P72-综合练习（一）");
-    equal([...cells[1].querySelectorAll(".crm-alert-lesson-badge")].map((badge) => badge.textContent), ["客观题 1/2", "OJ 0/3"]);
+    equal([...cells[1].querySelectorAll(".crm-alert-monthly-work-type")].map((label) => label.textContent), ["客观题", "OJ"]);
+    equal([...cells[1].querySelectorAll(".crm-alert-monthly-progress")].map((progress) => progress.textContent.trim()), ["1/2", "0/3"]);
+    equal(getComputedStyle(cells[1].querySelector(".is-zero")).color, "rgb(239, 68, 68)");
+    equal(getComputedStyle(cells[1].querySelector(".is-partial")).color, "rgb(245, 158, 11)");
+    equal(cells[1].querySelector("time").textContent, "12/04");
     equal(cells[2].querySelector("strong").textContent, "P71-递归算法（二）");
-    equal(cells[2].querySelector("small").textContent, "测试营期 / 测试班");
-    equal(cells[2].querySelector(".crm-alert-lesson-badge").textContent, "OJ 1/3 · 完成 2/3");
+    const lesson = cells[2].querySelector(".crm-alert-lesson-issue");
+    ok(lesson.title.includes("测试营期 / 测试班"));
+    equal(lesson.querySelector("time").textContent, "12/03");
+    ok(!lesson.textContent.includes("测试营期"));
+    equal(cells[2].querySelector(".crm-alert-monthly-work-type").textContent, "OJ");
+    equal([...cells[2].querySelector(".crm-alert-monthly-progress").children].map((part) => part.textContent).join(" "), "完成 2/3 · 通过 1/3");
     equal(cells[3].querySelector(".crm-alert-cell-empty").textContent, "--");
     equal(cells[4].querySelector(".crm-alert-lesson-badge--absence").textContent, "旷课");
 
@@ -727,16 +737,31 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
     const compact = matchMedia("(max-width: 720px)").matches;
     const scrollport = compact ? region : table.closest(".crm-alert-body");
     equal(header.textContent, "学生信息");
+    equal([...table.querySelectorAll("th")].map((cell) => cell.textContent), ["学生信息", "课中作业", "课后作业", "课后拓展", "旷课 / 调课课节"]);
     equal(getComputedStyle(header).position, "sticky");
     equal(getComputedStyle(header).textAlign, "left");
-    equal(getComputedStyle(cells[0]).verticalAlign, "top");
+    equal(getComputedStyle(header).backgroundColor, "rgb(250, 250, 250)");
+    equal(getComputedStyle(cells[0]).verticalAlign, "middle");
+    equal([getComputedStyle(cells[0]).paddingTop, getComputedStyle(cells[0]).paddingLeft], ["14px", "16px"]);
     equal(Math.round(header.getBoundingClientRect().width), 132);
     equal(region.scrollWidth > region.clientWidth, compact && region.clientWidth < 690);
+    const drawer = ui.root.querySelector(".crm-alert-drawer");
+    const notes = drawer.querySelector(".crm-alert-notes");
+    ok(notes.textContent.includes("最后刷新"));
+    equal(notes.parentElement, drawer);
+    ok(Math.abs(notes.getBoundingClientRect().bottom - drawer.getBoundingClientRect().bottom) <= 2, "短结果的刷新说明应贴合面板底部");
     for (let index = 0; index < 24; index += 1) table.tBodies[0].append(rows[0].cloneNode(true));
     scrollport.scrollTop = header.getBoundingClientRect().top - scrollport.getBoundingClientRect().top + 60;
     ok(Math.abs(header.getBoundingClientRect().top - scrollport.getBoundingClientRect().top) <= 2, "表头应固定在实际滚动区域顶部");
+    ok(Math.abs(notes.getBoundingClientRect().bottom - drawer.getBoundingClientRect().bottom) <= 2, "滚动长列表时刷新说明仍应贴合面板底部");
     const filters = ui.root.querySelector(".crm-alert-filter-grid");
     equal(getComputedStyle(filters).gridTemplateColumns.split(" ").length, compact ? 2 : 4);
+    ok(ui.root.querySelector('.crm-alert-filters [data-action="reset"]'));
+    ok(ui.root.querySelector('.crm-alert-filters [data-action="refresh"]'));
+    ok(ui.root.querySelector('.crm-alert-segments [data-copy-ids]'));
+    ok(ui.root.querySelector('.crm-alert-segments [data-export-excel]'));
+    equal(getComputedStyle(filters.querySelector('input[data-filter="query"]')).height, "36px");
+    equal(getComputedStyle(ui.root.querySelector(".crm-alert-summary__item")).flexDirection, "row");
     if (compact && region.scrollWidth > region.clientWidth) {
       region.scrollLeft = 60;
       ui.renderActiveResults();
@@ -896,9 +921,15 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   const scrollport = compact ? region : table.closest(".crm-alert-body");
   if (!compact) equal(region.scrollWidth, region.clientWidth);
   const horizontalOffset = Math.min(60, region.scrollWidth - region.clientWidth);
+  const drawer = ui.root.querySelector(".crm-alert-drawer");
+  const notes = drawer.querySelector(".crm-alert-notes");
+  ok(notes.textContent.includes("生成时间"));
+  equal(notes.parentElement, drawer);
+  ok(Math.abs(notes.getBoundingClientRect().bottom - drawer.getBoundingClientRect().bottom) <= 2, "短月报的生成说明应贴合面板底部");
   for (let index = 0; index < 24; index += 1) table.tBodies[0].append(row.cloneNode(true));
   scrollport.scrollTop = header.getBoundingClientRect().top - scrollport.getBoundingClientRect().top + 60;
   ok(Math.abs(header.getBoundingClientRect().top - scrollport.getBoundingClientRect().top) <= 2, "月报表头应固定在实际滚动区域顶部");
+  ok(Math.abs(notes.getBoundingClientRect().bottom - drawer.getBoundingClientRect().bottom) <= 2, "滚动月报时生成说明仍应贴合面板底部");
 
   const history = ui.root.querySelector("[data-monthly-history]");
   const query = ui.root.querySelector(".crm-alert-monthly-controls input");
@@ -1110,7 +1141,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.5.3");
+  equal(manifest.version, "1.5.4");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [
