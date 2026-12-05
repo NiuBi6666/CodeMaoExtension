@@ -446,23 +446,11 @@
   vertical-align: middle;
   line-height: 18px;
 }
-.crm-alert-monthly-table th:nth-child(-n+3),
-.crm-alert-monthly-table td:nth-child(-n+3) { padding-right: 8px; padding-left: 8px; }
-.crm-alert-monthly-table td:nth-child(-n+3) { text-align: center; vertical-align: middle; }
 .crm-alert-table tr:last-child td { border-bottom: 0; }
 .crm-alert-table tbody tr:hover { background: #fafcff; }
 .crm-alert-table td > span,
 .crm-alert-table td > small { display: block; overflow-wrap: anywhere; }
 .crm-alert-table td > strong { display: block; font-size: 13px; }
-.crm-alert-monthly-table td:nth-child(1),
-.crm-alert-monthly-table td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.crm-alert-monthly-table td:nth-child(3) > strong {
-  display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
 .crm-alert-table td > b { display: block; color: var(--crm-alert-muted); font-weight: 400; }
 .crm-alert-table small { margin-top: 3px; color: var(--crm-alert-muted); }
 .crm-alert-homework-details { margin-top: 5px; padding-left: 8px; border-left: 2px solid #e3a13e; }
@@ -496,7 +484,7 @@
   color: #475569;
 }
 .crm-alert-student-table tbody tr:hover { background: #f8fafc; }
-.crm-alert-student-info > strong,
+.crm-alert-student-table td > strong,
 .crm-alert-lesson-issue > strong { display: block; color: #1e293b; font-size: 13px; line-height: 18px; }
 .crm-alert-student-table .crm-alert-student-id {
   color: #64748b;
@@ -507,7 +495,14 @@
   padding-top: 8px;
   border-top: 1px solid #e2e8f0;
 }
-.crm-alert-lesson-issue > small { display: block; margin-top: 2px; color: #94a3b8; font-size: 12px; line-height: 16px; }
+.crm-alert-lesson-issue > small,
+.crm-alert-student-table .crm-alert-table-secondary {
+  display: block;
+  margin-top: 2px;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 16px;
+}
 .crm-alert-lesson-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 .crm-alert-lesson-badge {
   min-width: 0;
@@ -557,50 +552,39 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 0 12px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--crm-alert-line);
 }
-.crm-alert-monthly-intro > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.crm-alert-monthly-intro strong { font-size: 15px; }
-.crm-alert-monthly-intro span { color: var(--crm-alert-muted); font-size: 12px; }
+.crm-alert-monthly-caption { min-width: 0; display: grid; gap: 2px; }
+.crm-alert-monthly-caption strong { color: #1e293b; font-size: 15px; }
+.crm-alert-monthly-caption span { color: #64748b; font-size: 12px; }
 .crm-alert-monthly-controls {
-  width: min(520px, 58%);
+  flex: 0 1 470px;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 170px minmax(220px, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 8px;
 }
 .crm-alert-monthly-intro input,
 .crm-alert-monthly-intro select {
   width: 100%;
+  min-width: 0;
   height: 34px;
   padding: 0 10px;
   border: 1px solid #d9d9d9;
   border-radius: 4px;
   background: #fff;
   color: var(--crm-alert-text);
+  font-size: 13px;
 }
 .crm-alert-monthly-intro input:focus,
 .crm-alert-monthly-intro select:focus {
   border-color: var(--crm-alert-blue);
   outline: 2px solid rgba(22, 119, 255, 0.1);
 }
-.crm-alert-monthly-table { min-width: 1180px; }
-.crm-alert-monthly-table th:nth-child(1) { width: 105px; }
-.crm-alert-monthly-table th:nth-child(2) { width: 100px; }
-.crm-alert-monthly-table th:nth-child(3) { width: 210px; }
-.crm-alert-monthly-table th:nth-child(4) { width: 260px; }
-.crm-alert-monthly-table th:nth-child(5) { width: 180px; }
-.crm-alert-monthly-table th:nth-child(6) { width: 220px; }
-.crm-alert-monthly-status {
-  display: inline-flex !important;
-  align-items: center;
-  min-height: 24px;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-weight: 600;
-}
-.crm-alert-monthly-status--unsubmitted { background: #fff1f0; color: #cf1322; }
-.crm-alert-monthly-status--unpassed { background: #fff7e6; color: #d46b08; }
+.crm-alert-monthly-table .crm-alert-lesson-badges { margin-top: 0; }
+.crm-alert-monthly-status--unsubmitted { background: #fef2f2; color: #b91c1c; }
+.crm-alert-monthly-status--unpassed { background: #fff4e5; color: #9a4b13; }
 
 @media (max-width: 720px) {
   .crm-alert-drawer { width: 100vw; }
@@ -620,8 +604,11 @@
   .crm-alert-student-table-wrap { max-height: 65vh; overflow: auto; }
   .crm-alert-student-table { min-width: 690px; }
   .crm-alert-monthly-intro { align-items: stretch; flex-direction: column; gap: 9px; }
-  .crm-alert-monthly-controls { width: 100%; grid-template-columns: 1fr; }
-  .crm-alert-monthly-intro input { width: 100%; }
+  .crm-alert-monthly-controls { flex: auto; }
+}
+
+@media (max-width: 420px) {
+  .crm-alert-monthly-controls { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

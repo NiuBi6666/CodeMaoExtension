@@ -789,6 +789,43 @@ test("本月报告界面展示汇总、状态筛选和导出入口", () => {
   ok(Boolean(ui.root.querySelector("[data-copy-ids]")));
   ok(Boolean(ui.root.querySelector("[data-export-excel]")));
   equal(ui.root.querySelectorAll("[data-monthly-history] option").length, 2);
+  ui.open();
+  const table = ui.root.querySelector(".crm-alert-monthly-table");
+  const header = table.querySelector("th");
+  const row = table.tBodies[0].rows[0];
+  equal(row.cells.length, 5);
+  equal(row.cells[0].querySelector("strong").textContent, "测试学员");
+  equal(row.cells[0].querySelector(".crm-alert-student-id").textContent, "1001");
+  equal(row.cells[1].querySelector("small").textContent, "测试营期");
+  equal(row.cells[2].querySelector("strong").textContent, "P1");
+  equal([...row.cells[4].querySelectorAll(".crm-alert-lesson-badge")].map((badge) => badge.textContent), ["未提交", "完成 0/2", "通过 0/2"]);
+  equal(header.textContent, "学生信息");
+  equal(getComputedStyle(header).position, "sticky");
+  equal(getComputedStyle(header).textAlign, "left");
+  equal(getComputedStyle(row.cells[0]).verticalAlign, "top");
+  equal(Math.round(header.getBoundingClientRect().width), 132);
+
+  const region = table.closest(".crm-alert-student-table-wrap");
+  const compact = matchMedia("(max-width: 720px)").matches;
+  const scrollport = compact ? region : table.closest(".crm-alert-body");
+  equal(region.scrollWidth > region.clientWidth, compact && region.clientWidth < 690);
+  for (let index = 0; index < 24; index += 1) table.tBodies[0].append(row.cloneNode(true));
+  scrollport.scrollTop = header.getBoundingClientRect().top - scrollport.getBoundingClientRect().top + 60;
+  ok(Math.abs(header.getBoundingClientRect().top - scrollport.getBoundingClientRect().top) <= 2, "月报表头应固定在实际滚动区域顶部");
+
+  const history = ui.root.querySelector("[data-monthly-history]");
+  const query = ui.root.querySelector(".crm-alert-monthly-controls input");
+  equal(getComputedStyle(history.parentElement).display, "grid");
+  equal(history.getBoundingClientRect().top === query.getBoundingClientRect().top, !matchMedia("(max-width: 420px)").matches);
+  history.value = "0";
+  if (compact && region.scrollWidth > region.clientWidth) region.scrollLeft = 60;
+  ui.renderActiveResults();
+  equal(ui.root.querySelector("[data-monthly-history]").value, "0");
+  if (compact && region.scrollWidth > region.clientWidth) {
+    equal(ui.root.querySelector(".crm-alert-student-table-wrap").scrollLeft, 60);
+  }
+  ui.root.querySelector('[data-monthly-filter="unpassed"]').click();
+  equal(ui.root.querySelector(".crm-alert-monthly-status--unpassed").textContent, "已提交未通过");
   ui.triggerAnchorObserver?.disconnect();
   ui.root.remove();
 });
@@ -879,7 +916,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.4.7");
+  equal(manifest.version, "1.4.8");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [

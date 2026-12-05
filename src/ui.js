@@ -566,7 +566,10 @@ export class AlertUI {
     }).join("");
     this.root.querySelector(".crm-alert-filters").innerHTML = `
       <div class="crm-alert-monthly-intro">
-        <div><strong>${escapeHtml(meta.monthLabel || "本月")}未完成作业</strong><span>全部在读营期与班级 · 已排除课后拓展</span></div>
+        <div class="crm-alert-monthly-caption">
+          <strong>${escapeHtml(meta.monthLabel || "本月")}未完成作业</strong>
+          <span>全部在读营期与班级 · 已排除课后拓展</span>
+        </div>
         <div class="crm-alert-monthly-controls">
           <select data-monthly-history aria-label="选择历史报告"><option value="">最近12次报告</option>${historyOptions}</select>
           <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员、ID、班级或课节" aria-label="搜索本月报告" enterkeyhint="search" />
@@ -585,6 +588,15 @@ export class AlertUI {
         <button type="button" class="is-primary" data-action="monthly-report"${disabled}>重新查询本月</button>
       </div>`;
 
+    this.renderMonthlyResults();
+    const warnings = meta.warnings || [];
+    this.root.querySelector(".crm-alert-notes").innerHTML = `
+      ${warnings.length ? `<details><summary>${warnings.length} 条数据提示</summary><ul>${warnings.slice(0, 30).map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></details>` : ""}
+      ${meta.generatedAt ? `<p>生成时间：${escapeHtml(formatDate(meta.generatedAt))} · 扫描 ${meta.campCount || 0} 个营期、${meta.classCount || 0} 个班级、${meta.lessonCount || 0} 节已结束课程、${meta.scannedStudentCount || 0} 名学员</p>` : ""}`;
+  }
+
+  renderMonthlyResults() {
+    const meta = this.state.monthlyReport?.meta || {};
     const visible = this.visibleMonthlyRows();
     const target = this.root.querySelector(".crm-alert-results");
     if (!this.state.loading && !this.state.error && meta.generatedAt && !visible.length) {
@@ -598,25 +610,32 @@ export class AlertUI {
           <div class="crm-alert-result-title"><strong>本月作业明细</strong><span>${visible.length} 条 · ${ids.length} 名学员</span></div>
           ${this.renderResultActions(`复制去重 ID（${ids.length}）`)}
         </div>
-        <div class="crm-alert-table-wrap">
-          <table class="crm-alert-table crm-alert-monthly-table">
-            <thead><tr><th>学生 ID</th><th>学生名字</th><th>营期 / 班级</th><th>课节</th><th>作业</th><th>状态与进度</th></tr></thead>
-            <tbody>${visible.map((row) => `<tr>
-              <td><strong>${escapeHtml(row.studentId || "--")}</strong></td>
-              <td><strong>${escapeHtml(row.studentName || "未命名学员")}</strong></td>
-              <td><strong>${escapeHtml(row.className || "--")}</strong><small>${escapeHtml(row.campName || "--")}</small></td>
-              <td><strong>${escapeHtml(row.lessonName || "--")}</strong><small>${escapeHtml(formatDate(row.lessonEndedAt))}</small></td>
-              <td><strong>${escapeHtml(row.categoryLabel || "--")}</strong><small>${escapeHtml(row.workType || "作业")}</small></td>
-              <td><span class="crm-alert-monthly-status crm-alert-monthly-status--${escapeHtml(row.status)}">${escapeHtml(row.statusLabel)}</span><small>完成 ${row.submitted}/${row.total} · 通过 ${row.passed}/${row.total}</small></td>
-            </tr>`).join("")}</tbody>
+        <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="本月作业明细表" tabindex="0">
+          <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table">
+            <colgroup><col class="crm-alert-student-column"><col span="4"></colgroup>
+            <thead><tr><th scope="col">学生信息</th><th scope="col">营期 / 班级</th><th scope="col">课节</th><th scope="col">作业</th><th scope="col">状态与进度</th></tr></thead>
+            <tbody>${visible.map((row) => this.renderMonthlyRow(row)).join("")}</tbody>
           </table>
         </div>`;
     }
+  }
 
-    const warnings = meta.warnings || [];
-    this.root.querySelector(".crm-alert-notes").innerHTML = `
-      ${warnings.length ? `<details><summary>${warnings.length} 条数据提示</summary><ul>${warnings.slice(0, 30).map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></details>` : ""}
-      ${meta.generatedAt ? `<p>生成时间：${escapeHtml(formatDate(meta.generatedAt))} · 扫描 ${meta.campCount || 0} 个营期、${meta.classCount || 0} 个班级、${meta.lessonCount || 0} 节已结束课程、${meta.scannedStudentCount || 0} 名学员</p>` : ""}`;
+  renderMonthlyRow(row) {
+    const detailCell = (title, subtitle) => `<td>
+      ${title ? `<strong>${escapeHtml(title)}</strong>` : EMPTY_TABLE_CELL}
+      ${subtitle ? `<small class="crm-alert-table-secondary">${escapeHtml(subtitle)}</small>` : ""}
+    </td>`;
+    return `<tr>
+      ${this.renderStudentInfo(row)}
+      ${detailCell(row.className, row.campName)}
+      ${detailCell(row.lessonName, row.lessonEndedAt && formatDate(row.lessonEndedAt))}
+      ${detailCell(row.categoryLabel, row.workType || "作业")}
+      <td><div class="crm-alert-lesson-badges">
+        <span class="crm-alert-lesson-badge crm-alert-monthly-status--${escapeHtml(row.status)}">${escapeHtml(row.statusLabel)}</span>
+        <span class="crm-alert-lesson-badge">完成 ${escapeHtml(row.submitted)}/${escapeHtml(row.total)}</span>
+        <span class="crm-alert-lesson-badge">通过 ${escapeHtml(row.passed)}/${escapeHtml(row.total)}</span>
+      </div></td>
+    </tr>`;
   }
 
   visibleMonthlyRows() {
@@ -634,12 +653,9 @@ export class AlertUI {
   }
 
   renderActiveResults() {
-    if (this.state.monthlyReport?.active) {
-      this.renderMonthlyReport();
-      return;
-    }
     const { scrollLeft = 0, scrollTop = 0 } = this.root?.querySelector(".crm-alert-student-table-wrap") || {};
-    this.renderResults();
+    if (this.state.monthlyReport?.active) this.renderMonthlyResults();
+    else this.renderResults();
     if (scrollLeft || scrollTop) {
       this.root.querySelector(".crm-alert-student-table-wrap")?.scrollTo(scrollLeft, scrollTop);
     }
@@ -801,12 +817,16 @@ export class AlertUI {
     </div>`;
   }
 
+  renderStudentInfo(student) {
+    return `<td class="crm-alert-student-info">
+      <strong>${escapeHtml(student.studentName || "未命名学员")}</strong>
+      ${student.studentId ? `<small class="crm-alert-student-id">${escapeHtml(student.studentId)}</small>` : EMPTY_TABLE_CELL}
+    </td>`;
+  }
+
   renderStudentRow(student) {
     return `<tr>
-      <td class="crm-alert-student-info">
-        <strong>${escapeHtml(student.studentName || "未命名学员")}</strong>
-        ${student.studentId ? `<small class="crm-alert-student-id">${escapeHtml(student.studentId)}</small>` : EMPTY_TABLE_CELL}
-      </td>
+      ${this.renderStudentInfo(student)}
       <td>${this.renderHomeworkLessons(student.inclass, "inclass") || EMPTY_TABLE_CELL}</td>
       <td>${this.renderHomeworkLessons(student.homework, "homework") || EMPTY_TABLE_CELL}</td>
       <td>${this.renderHomeworkLessons(student.extension, "extension") || EMPTY_TABLE_CELL}</td>
