@@ -1,3 +1,4 @@
+import { querySelectedScopes } from "../src/batch-query.js";
 import {
   buildIssues,
   hasCategoryWorkIssue,
@@ -995,10 +996,82 @@ test("扩展模块均可加载", async () => {
   ok(modules.every(Boolean));
 });
 
+test("多营期查询按所属营期传课节，并去除重复教学记录", async () => {
+  const scopes = [
+    {campId: "A", campName: "A营期", classIds: ["1", "2"], classes: [{value:"1",label:"一班"}, {value:"2",label:"二班"}, {value:"3",label:"三班"}], lessonIds: ["L"], lessons: [{value:"L",label:"A课节"}]},
+    {campId: "B", campName: "B营期", classIds: ["1", "2"], classes: [{value:"1",label:"一班"}, {value:"2",label:"二班"}], lessonIds: ["L"], lessons: [{value:"L",label:"B课节"}]}
+  ];
+  const calls = [];
+  const report = await querySelectedScopes({ scopes }, {
+    queryClass: async ({ campId, classId, lessonIds }) => {
+      calls.push([campId, classId, lessonIds]);
+      return { issues: [{id:"A:L:100:1",currentClassId:"1",studentId:"100"}] };
+    },
+    queryCamp: async ({ campId, lessonOptions }) => {
+      calls.push([campId, "all", lessonOptions.map(({ label }) => label)]);
+      return { issues: [{id:"B:L:100:1",currentClassId:"1",studentId:"100"}] };
+    }
+  });
+  equal(calls, [["A","1",["L"]],["A","2",["L"]],["B","all",["B课节"]]]);
+  equal(report.issues.map(({ id }) => id), ["A:L:100:1","B:L:100:1"]);
+  equal(report.issues[0].queryClassNames, ["一班","二班"]);
+  equal(uniqueStudentIds(report.issues), ["100"]);
+});
+
+test("多班级作业筛选保留 CRM 原查询方式并报告部分失败", async () => {
+  const classes = [{ value: "A", label: "甲班" }, { value: "B", label: "乙班" }];
+  const lessons = [{ value: "L", label: "课节" }];
+  const calls = [];
+  const result = await querySelectedScopes({
+    scopes: [{ campId: "c", campName: "本营期", classes, classIds: ["A", "B"], lessons, lessonIds: ["L"] }],
+    categoryType: "homework"
+  }, {
+    queryCategory: async ({ campId, classId, lessonOptions, categoryType }) => {
+      calls.push([campId, classId, lessonOptions[0].value, categoryType]);
+      if (classId === "B") throw new Error("查询超时");
+      return { issues: [] };
+    }
+  });
+  equal(calls, [["c","A","L","homework"],["c","B","L","homework"]]);
+  equal(result.meta.warnings, ["本营期 · 乙班：查询超时"]);
+  equal(result.issues, []);
+});
+
+test("班级下拉按营期分组，分组全选提交正确的班级", () => {
+  const submitted = [];
+  const ui = new AlertUI({ onClassChange: (ids) => submitted.push(ids) });
+  ui.mount();
+  try {
+    ui.open();
+    ui.update({
+      catalog: {
+        camps: [{ value:"A", label:"A营期" }, { value:"B", label:"B营期" }],
+        classes: [
+          { value:'["A","1"]', campId:"A", campLabel:"A营期", label:"一班" },
+          { value:'["A","2"]', campId:"A", campLabel:"A营期", label:"二班" },
+          { value:'["B","1"]', campId:"B", campLabel:"B营期", label:"一班" }
+        ]
+      },
+      selection: { campIds:["A","B"], classIds:[], lessonIds:[] }
+    });
+    ui.root.querySelector('[data-scope-menu="class"]').click();
+    const groups = [...ui.root.querySelectorAll(".crm-alert-multi-select__group")];
+    equal(groups.map((group) => group.getAttribute("aria-label")), ["A营期", "B营期"]);
+    groups[1].querySelector("[data-scope-group]").click();
+    ok(ui.root.querySelector("[data-scope-all]").indeterminate);
+    ui.root.querySelector("[data-scope-apply]").click();
+    equal(submitted, [['["B","1"]']]);
+    ok(!ui.root.querySelector(".crm-alert-multi-select__menu"));
+  } finally {
+    ui.triggerAnchorObserver?.disconnect();
+    ui.root.remove();
+  }
+});
+
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.4.3");
+  equal(manifest.version, "1.4.4");
   equal(manifest.permissions, ["storage"]);
   equal(manifest.background, { service_worker: "src/background.js", type: "module" });
   ok(manifest.host_permissions.includes("https://codedog.online/*"));

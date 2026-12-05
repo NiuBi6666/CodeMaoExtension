@@ -1,4 +1,4 @@
-import { collectAllIssues, collectCategoryRows, loadCampCatalog, loadClassCatalog, loadLessonCatalog } from "./crm-adapter.js";
+import { loadCampCatalog, loadClassCatalog, loadLessonCatalog } from "./crm-adapter.js";
 import {
   clearHomeClassOverride,
   loadMonthlyReportHistory,
@@ -16,13 +16,9 @@ import {
 } from "./ranking-sync.js";
 import { AlertUI } from "./ui.js";
 import { buildMonthlyHomeworkReport } from "./monthly-report.js";
+import { querySelectedScopes } from "./batch-query.js";
 
 const HOMEWORK_CATEGORIES = new Set(["inclass", "homework", "extension"]);
-
-function normalizeLessonIds(values) {
-  const source = Array.isArray(values) ? values : [values];
-  return [...new Set(source.map((value) => String(value || "").trim()).filter(Boolean))];
-}
 
 export async function startApp() {
   let roster = await loadRoster();
@@ -36,7 +32,9 @@ export async function startApp() {
   let loadingPromise = null;
   let requestGeneration = 0;
   let catalog = { camps: [], classes: [], lessons: [] };
-  let selection = { campId: "", classId: "", lessonIds: [] };
+  let selection = { campIds: [], classIds: [], lessonIds: [] };
+  const classesByCamp = new Map();
+  const lessonsByCamp = new Map();
   let ranking = { connected: false, syncing: false, lastSyncAt: "", message: "" };
   let monthlyReport = { active: false, filter: "unsubmitted", rows: [], meta: {}, history: monthlyHistory };
 
@@ -54,19 +52,9 @@ export async function startApp() {
     onClose: () => clearSearchState({ clearCamps: true }),
     onReset: () => resetSearchConditions(),
     onRefresh: () => refresh(),
-    onCampChange: (campId) => {
-      activeFilterType = "all";
-      rememberRankingCamp(campId);
-      return loadClasses(campId);
-    },
-    onClassChange: (classId) => {
-      activeFilterType = "all";
-      return loadLessons(classId);
-    },
-    onLessonChange: (lessonIds) => {
-      activeFilterType = "all";
-      return loadSelectedClass(selection.classId, lessonIds);
-    },
+    onCampChange: changeCamps,
+    onClassChange: changeClasses,
+    onLessonChange: changeLessons,
     onFilterChange: (type) => loadCategory(type),
     onPromote: promoteHomeClass,
     onRestore: restoreHomeClass,
@@ -90,10 +78,11 @@ export async function startApp() {
     },
     onRankingRetry: () => refreshRankingConnection({ force: true }),
     onRankingSync: async () => {
+      if (selection.campIds.length !== 1) return;
       updateRanking({ syncing: true, message: "正在准备训练营数据…" });
       try {
         const result = await syncRankingCamp({
-          campId: selection.campId,
+          campId: selection.campIds[0],
           roster,
           overrides,
           force: true,
@@ -190,7 +179,7 @@ export async function startApp() {
         const result = await loadCampCatalog();
         if (generation !== requestGeneration) return;
         catalog = { camps: result.camps, classes: [], lessons: [] };
-        selection = { campId: "", classId: "", lessonIds: [] };
+        selection = { campIds: [], classIds: [], lessonIds: [] };
         issues = [];
         meta = {};
         baseIssues = [];
@@ -207,106 +196,146 @@ export async function startApp() {
     return loadingPromise;
   }
 
-  async function loadClasses(campId) {
-    if (loadingPromise) return loadingPromise;
-    const nextCampId = String(campId || "").trim();
-    selection = { campId: nextCampId, classId: "", lessonIds: [] };
-    catalog = { ...catalog, classes: [], lessons: [] };
+  function clearResults() {
     issues = [];
     meta = {};
     baseIssues = [];
     baseMeta = {};
-    ui.update({ selection, catalog, issues, meta, summaryIssues: null, error: "" });
-    if (!nextCampId) return;
+  }
+
+  function refreshOptions() {
+    const classes = selection.campIds.flatMap((id) => classesByCamp.get(id) || []);
+    const lessonCampIds = new Set(classes.filter((item) => selection.classIds.includes(item.value)).map((item) => item.campId));
+    const lessons = selection.campIds.filter((id) => lessonCampIds.has(id)).flatMap((id) => lessonsByCamp.get(id) || []);
+    catalog = { ...catalog, classes, lessons };
+    const knownClasses = new Set(classes.map((item) => item.value));
+    const knownLessons = new Set(lessons.map((item) => item.value));
+    selection = {
+      ...selection,
+      classIds: selection.classIds.filter((id) => knownClasses.has(id)),
+      lessonIds: selection.lessonIds.filter((id) => knownLessons.has(id))
+    };
+  }
+
+  function updateSelection() {
+    refreshOptions();
+    activeFilterType = "all";
+    clearResults();
+    ui.update({ selection, catalog, issues, meta, summaryIssues: null, error: "", progress: "" });
+  }
+
+  async function changeCamps(ids) {
+    if (loadingPromise) return loadingPromise;
+    const requested = new Set(ids.map(String));
+    const campIds = catalog.camps.map((camp) => String(camp.value)).filter((id) => requested.has(id));
+    selection = { ...selection, campIds };
+    updateSelection();
+    if (campIds.length === 1) void rememberRankingCamp(campIds[0]);
+    return loadOptions("classes", campIds);
+  }
+
+  async function changeClasses(ids) {
+    if (loadingPromise) return loadingPromise;
+    selection = { ...selection, classIds: ids.map(String) };
+    updateSelection();
+    const selectedKeys = new Set(selection.classIds);
+    const campIds = [...new Set(catalog.classes.filter((item) => selectedKeys.has(item.value)).map((item) => item.campId))];
+    return loadOptions("lessons", campIds);
+  }
+
+  async function loadOptions(kind, campIds) {
+    const entries = kind === "classes" ? classesByCamp : lessonsByCamp;
+    const pending = campIds.filter((id) => !entries.has(id));
+    if (!pending.length) return;
+    const classOptions = kind === "classes";
+    const caption = classOptions ? "班级" : "课节";
+    const load = classOptions ? loadClassCatalog : loadLessonCatalog;
     const generation = requestGeneration;
     loadingPromise = (async () => {
-      ui.update({ loading: true, progress: "正在加载该营期的班级…", error: "" });
-      try {
-        const result = await loadClassCatalog(nextCampId);
-        if (generation !== requestGeneration) return;
-        catalog = { ...catalog, classes: result.classes, lessons: [] };
-        ui.update({ catalog, selection, loading: false, progress: "", error: "" });
-      } catch (error) {
-        if (generation === requestGeneration) {
-          ui.update({ loading: false, progress: "", error: error.message || "班级加载失败" });
+      ui.update({ loading: true, progress: "正在加载所选营期的" + caption + "…", error: "" });
+      const failures = [];
+      for (const campId of pending) {
+        const campLabel = catalog.camps.find((camp) => String(camp.value) === campId)?.label || campId;
+        try {
+          const result = await load(campId);
+          if (generation !== requestGeneration) return;
+          entries.set(campId, result[kind].map((option) => {
+            const crmId = String(option.value);
+            return { ...option, value: JSON.stringify([campId, crmId]), crmId, campId, campLabel };
+          }));
+        } catch (error) {
+          if (generation !== requestGeneration) return;
+          failures.push(campLabel + "：" + (error.message || "加载失败"));
         }
-      } finally {
-        if (generation === requestGeneration) loadingPromise = null;
       }
+      if (generation !== requestGeneration) return;
+      refreshOptions();
+      loadingPromise = null;
+      ui.update({
+        selection, catalog, loading: false, progress: "",
+        error: failures.length ? caption + "加载失败 · " + failures.join("；") : ""
+      });
     })();
     return loadingPromise;
   }
 
-  async function loadSelectedClass(classId, lessonIds = []) {
+  function selectedScopes() {
+    const classKeys = new Set(selection.classIds);
+    const lessonKeys = new Set(selection.lessonIds);
+    return selection.campIds.map((campId) => {
+      const campName = catalog.camps.find((camp) => String(camp.value) === campId)?.label || campId;
+      const classes = (classesByCamp.get(campId) || []).map((item) => ({ ...item, value: item.crmId }));
+      const lessons = (lessonsByCamp.get(campId) || []).map((item) => ({ ...item, value: item.crmId }));
+      const classIds = catalog.classes.filter((item) => item.campId === campId && classKeys.has(item.value)).map((item) => item.crmId);
+      const lessonIds = catalog.lessons.filter((item) => item.campId === campId && lessonKeys.has(item.value)).map((item) => item.crmId);
+      return { campId, campName, classIds, classes, lessonIds, lessons };
+    });
+  }
+
+  async function changeLessons(ids) {
     if (loadingPromise) return loadingPromise;
-    const nextClassId = String(classId || "").trim();
-    const nextLessonIds = normalizeLessonIds(lessonIds);
-    selection = { ...selection, classId: nextClassId, lessonIds: nextLessonIds };
-    issues = [];
-    meta = {};
-    baseIssues = [];
-    baseMeta = {};
-    ui.update({ selection, catalog, issues, meta, summaryIssues: null, error: "" });
-    if (!selection.campId || !nextClassId || !nextLessonIds.length) return;
+    selection = { ...selection, lessonIds: ids.map(String) };
+    updateSelection();
+    if (selection.lessonIds.length) return runScopeQuery();
+  }
+
+  async function runScopeQuery({ categoryType = "all" } = {}) {
+    if (loadingPromise) return loadingPromise;
+    const scopes = selectedScopes();
+    if (!scopes.length) return;
+    const missing = scopes.filter(({ classIds, lessonIds }) => !classIds.length || !lessonIds.length);
+    if (missing.length) {
+      ui.update({ error: "请为每个已选营期至少勾选一个班级和一节课 · " + missing.map((scope) => scope.campName).join("、") });
+      return;
+    }
     const generation = requestGeneration;
     loadingPromise = (async () => {
-      ui.update({
-        loading: true,
-        progress: "正在加载所选课节…",
-        error: ""
-      });
+      ui.update({ loading: true, progress: "正在查询所选营期、班级和课节…", error: "" });
       try {
-        const result = await collectAllIssues({
-          roster,
-          overrides,
-          campId: selection.campId,
-          classId: nextClassId,
-          lessonIds: nextLessonIds,
-          onProgress: ({ label }) => {
-            if (generation === requestGeneration) ui.update({ progress: `正在读取：${label}` });
+        const result = await querySelectedScopes({
+          scopes, roster, overrides, categoryType,
+          onProgress: ({ label, completed, total }) => {
+            if (generation !== requestGeneration) return;
+            ui.update({ progress: label + (total ? "（" + completed + "/" + total + "）" : "") });
           }
         });
         if (generation !== requestGeneration) return;
         issues = result.issues;
         meta = result.meta;
-        baseIssues = issues;
-        baseMeta = meta;
-        catalog = { ...catalog, lessons: meta.lessonOptions || [] };
-        selection = { ...selection, lessonIds: normalizeLessonIds(meta.selectedLessonIds || [meta.selectedLessonId || meta.defaultLessonId]) };
-        ui.update({ issues, meta, catalog, selection, roster, summaryIssues: baseIssues, loading: false, progress: "", error: "" });
-      } catch (error) {
-        if (generation === requestGeneration) {
-          ui.update({ loading: false, progress: "", error: error.message || "班级数据加载失败" });
+        if (categoryType === "all") {
+          baseIssues = issues;
+          baseMeta = meta;
         }
-      } finally {
-        if (generation === requestGeneration) loadingPromise = null;
-      }
-    })();
-    return loadingPromise;
-  }
-
-  async function loadLessons(classId) {
-    if (loadingPromise) return loadingPromise;
-    const nextClassId = String(classId || "").trim();
-    selection = { ...selection, classId: nextClassId, lessonIds: [] };
-    catalog = { ...catalog, lessons: [] };
-    issues = [];
-    meta = {};
-    baseIssues = [];
-    baseMeta = {};
-    ui.update({ selection, catalog, issues, meta, summaryIssues: null, error: "" });
-    if (!selection.campId || !nextClassId) return;
-    const generation = requestGeneration;
-    loadingPromise = (async () => {
-      ui.update({ loading: true, progress: "正在加载全部课节…", error: "" });
-      try {
-        const result = await loadLessonCatalog(selection.campId);
-        if (generation !== requestGeneration) return;
-        catalog = { ...catalog, lessons: result.lessons };
-        ui.update({ catalog, selection, loading: false, progress: "", error: "" });
+        ui.update({ issues, meta, roster, summaryIssues: baseMeta.refreshedAt ? baseIssues : null, loading: false, progress: "", error: "" });
       } catch (error) {
         if (generation === requestGeneration) {
-          ui.update({ loading: false, progress: "", error: error.message || "课节加载失败" });
+          issues = [];
+          meta = {};
+          if (categoryType === "all") {
+            baseIssues = [];
+            baseMeta = {};
+          }
+          ui.update({ issues, meta, summaryIssues: baseMeta.refreshedAt ? baseIssues : null, loading: false, progress: "", error: error.message || "作业查询失败" });
         }
       } finally {
         if (generation === requestGeneration) loadingPromise = null;
@@ -316,64 +345,36 @@ export async function startApp() {
   }
 
   async function loadCategory(type) {
+    if (loadingPromise) return loadingPromise;
     activeFilterType = type || "all";
     if (!HOMEWORK_CATEGORIES.has(activeFilterType)) {
       issues = baseIssues;
       meta = baseMeta;
-      ui.update({ issues, meta, summaryIssues: baseIssues, loading: false, progress: "", error: "" });
+      ui.update({ issues, meta, summaryIssues: baseMeta.refreshedAt ? baseIssues : null, loading: false, progress: "", error: "" });
       return;
     }
-    if (loadingPromise) return loadingPromise;
-    const selectedLessonIds = normalizeLessonIds(selection.lessonIds);
-    const lessonOptions = selectedLessonIds
-      .map((lessonId) => catalog.lessons.find((option) => String(option.value) === lessonId))
-      .filter(Boolean);
-    if (!selection.campId || !selection.classId || !selectedLessonIds.length || lessonOptions.length !== selectedLessonIds.length) return;
-    const generation = requestGeneration;
-    loadingPromise = (async () => {
-      ui.update({ loading: true, progress: `正在读取${activeFilterType === "inclass" ? "课中作业" : activeFilterType === "homework" ? "课后作业" : "课后拓展"}分类…`, error: "" });
-      try {
-        const result = await collectCategoryRows({
-          campId: selection.campId,
-          classId: selection.classId,
-          lessonOptions,
-          categoryType: activeFilterType
-        });
-        if (generation !== requestGeneration) return;
-        issues = result.issues;
-        meta = { ...baseMeta, ...result.meta, lessonOptions: catalog.lessons };
-        ui.update({ issues, meta, loading: false, progress: "", error: "" });
-      } catch (error) {
-        if (generation === requestGeneration) {
-          issues = [];
-          ui.update({ issues, loading: false, progress: "", error: error.message || "分类数据加载失败" });
-        }
-      } finally {
-        if (generation === requestGeneration) loadingPromise = null;
-      }
-    })();
-    return loadingPromise;
+    if (selection.lessonIds.length) return runScopeQuery({ categoryType: activeFilterType });
   }
 
   async function refresh() {
+    if (loadingPromise) return loadingPromise;
+    if (!selection.campIds.length) return loadCamps();
     const generation = requestGeneration;
-    const preservedFilterType = activeFilterType;
-    const preservedSelection = {
-      campId: selection.campId,
-      classId: selection.classId,
-      lessonIds: normalizeLessonIds(selection.lessonIds)
-    };
-
-    if (preservedSelection.classId && preservedSelection.lessonIds.length) {
-      await loadSelectedClass(preservedSelection.classId, preservedSelection.lessonIds);
-      if (generation !== requestGeneration) return;
-      activeFilterType = preservedFilterType;
-      if (HOMEWORK_CATEGORIES.has(preservedFilterType)) return loadCategory(preservedFilterType);
-      return;
+    if (selection.campIds.some((id) => !classesByCamp.has(id))) {
+      await loadOptions("classes", selection.campIds);
+      if (generation !== requestGeneration || selection.campIds.some((id) => !classesByCamp.has(id))) return;
     }
-    if (preservedSelection.classId) return loadLessons(preservedSelection.classId);
-    if (preservedSelection.campId) return loadClasses(preservedSelection.campId);
-    return loadCamps();
+    const scopes = selectedScopes();
+    const missingLessons = scopes.filter(({ campId, classIds }) => classIds.length && !lessonsByCamp.has(campId));
+    if (missingLessons.length) {
+      await loadOptions("lessons", missingLessons.map(({ campId }) => campId));
+      if (generation !== requestGeneration || missingLessons.some(({ campId }) => !lessonsByCamp.has(campId))) return;
+    }
+    const categoryType = activeFilterType;
+    await runScopeQuery();
+    if (generation === requestGeneration && baseMeta.refreshedAt && HOMEWORK_CATEGORIES.has(categoryType)) {
+      return runScopeQuery({ categoryType });
+    }
   }
 
   function resetSearchConditions() {
@@ -385,7 +386,9 @@ export async function startApp() {
     requestGeneration += 1;
     loadingPromise = null;
     activeFilterType = "all";
-    selection = { campId: "", classId: "", lessonIds: [] };
+    selection = { campIds: [], classIds: [], lessonIds: [] };
+    classesByCamp.clear();
+    lessonsByCamp.clear();
     catalog = clearCamps
       ? { camps: [], classes: [], lessons: [] }
       : { ...catalog, classes: [], lessons: [] };

@@ -369,7 +369,25 @@
 }
 .crm-alert-multi-select__all { border-bottom: 1px solid var(--crm-alert-line); font-weight: 600; }
 .crm-alert-multi-select__options { max-height: 280px; overflow-y: auto; padding: 4px 0; }
-.crm-alert-multi-select__options label:hover { background: #f2f7ff; }
+.crm-alert-multi-select__options label:hover,
+.crm-alert-multi-select__options label:focus-within,
+.crm-alert-multi-select__all:focus-within { background: #f2f7ff; }
+.crm-alert-multi-select__group + .crm-alert-multi-select__group { margin-top: 4px; }
+.crm-alert-multi-select__group-title {
+  position: sticky;
+  top: 0;
+  background: #f2f7ff;
+  border-left: 3px solid var(--crm-alert-blue);
+  color: #245594;
+  font-weight: 600;
+}
+.crm-alert-multi-select__group label:not(.crm-alert-multi-select__group-title) { padding-left: 20px; }
+.crm-alert-multi-select__actions [data-scope-count] {
+  margin-right: auto;
+  align-self: center;
+  color: var(--crm-alert-muted);
+  font-size: 12px;
+}
 .crm-alert-multi-select__all input,
 .crm-alert-multi-select__options input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--crm-alert-blue); }
 .crm-alert-multi-select__options span { min-width: 0; overflow-wrap: anywhere; }

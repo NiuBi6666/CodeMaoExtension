@@ -79,10 +79,27 @@ function typeTags(types) {
   return (types || []).map((type) => `<span class="crm-alert-tag crm-alert-tag--${escapeHtml(type)}">${TYPE_LABELS[type] || escapeHtml(type)}</span>`).join("");
 }
 
-function optionMarkup(options, selected, placeholder) {
-  return [`<option value="">${escapeHtml(placeholder)}</option>`, ...(options || []).map((option) =>
-    `<option value="${escapeHtml(option.value)}"${option.value === selected ? " selected" : ""}>${escapeHtml(option.label)}</option>`
-  )].join("");
+const SCOPE_PICKERS = {
+  camp: { catalog: "camps", selection: "campIds", legacy: "campId", label: "营期", unit: "个营期", callback: "onCampChange" },
+  class: { catalog: "classes", selection: "classIds", legacy: "classId", label: "班级", unit: "个班级", callback: "onClassChange" },
+  lesson: { catalog: "lessons", selection: "lessonIds", label: "课节", unit: "节课", callback: "onLessonChange" }
+};
+
+function selectedScopeIds(selection, kind) {
+  const picker = SCOPE_PICKERS[kind];
+  const ids = selection[picker.selection];
+  if (Array.isArray(ids)) return ids.map(String);
+  return picker.legacy && selection[picker.legacy] ? [String(selection[picker.legacy])] : [];
+}
+
+function groupScopeOptions(options) {
+  const groups = new Map();
+  for (const option of options) {
+    const key = String(option.campId ?? "");
+    if (!groups.has(key)) groups.set(key, { label: option.campLabel || "", options: [] });
+    groups.get(key).options.push(option);
+  }
+  return [...groups.values()];
 }
 
 function lessonOptionsDescending(options) {
@@ -121,8 +138,8 @@ export class AlertUI {
       filters: { type: "all", query: "" },
       monthlyReport: { active: false, filter: "unsubmitted", rows: [], meta: {}, history: [] }
     };
-    this.lessonMenuOpen = false;
-    this.lessonDraft = [];
+    this.scopeMenuOpen = "";
+    this.scopeDraft = [];
     this.copyFeedback = "";
     this.exportFeedback = "";
     this.queryDraft = "";
@@ -176,17 +193,13 @@ export class AlertUI {
     root.addEventListener("input", (event) => this.handleInput(event));
     root.addEventListener("keydown", (event) => this.handleKeyDown(event));
     document.addEventListener("click", (event) => {
-      if (!this.lessonMenuOpen || event.target.closest(".crm-alert-multi-select")) return;
-      this.lessonMenuOpen = false;
-      this.lessonDraft = [];
-      this.renderFilters();
+      if (!this.scopeMenuOpen || event.target.closest(".crm-alert-multi-select")) return;
+      this.closeScopeMenu();
     });
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
-      if (this.lessonMenuOpen) {
-        this.lessonMenuOpen = false;
-        this.lessonDraft = [];
-        this.renderFilters();
+      if (this.scopeMenuOpen) {
+        this.closeScopeMenu({ restoreFocus: true });
         return;
       }
       if (this.state.open) this.close();
@@ -224,6 +237,8 @@ export class AlertUI {
   }
 
   close({ clearSearch = false } = {}) {
+    this.scopeMenuOpen = "";
+    this.scopeDraft = [];
     this.state.open = false;
     this.root.querySelector(".crm-alert-backdrop").hidden = true;
     this.root.querySelector(".crm-alert-drawer").classList.remove("is-open");
@@ -245,8 +260,8 @@ export class AlertUI {
   clearLocalSearchConditions() {
     this.state.filters = { type: "all", query: "" };
     this.queryDraft = "";
-    this.lessonMenuOpen = false;
-    this.lessonDraft = [];
+    this.scopeMenuOpen = "";
+    this.scopeDraft = [];
     this.copyFeedback = "";
     this.exportFeedback = "";
   }
@@ -257,14 +272,14 @@ export class AlertUI {
     const monthlyReport = patch.monthlyReport ? { ...this.state.monthlyReport, ...patch.monthlyReport } : this.state.monthlyReport;
     this.state = { ...this.state, ...patch, catalog, selection, monthlyReport };
     if (patch.loading) {
-      this.lessonMenuOpen = false;
-      this.lessonDraft = [];
+      this.scopeMenuOpen = "";
+      this.scopeDraft = [];
     }
     this.render();
   }
 
   handleClick(event) {
-    const button = event.target.closest("button[data-action], button[data-filter-type], button[data-monthly-filter], button[data-row-action], button[data-copy-ids], button[data-export-excel], button[data-lesson-menu], button[data-lesson-clear], button[data-lesson-apply]");
+    const button = event.target.closest("button[data-action], button[data-filter-type], button[data-monthly-filter], button[data-row-action], button[data-copy-ids], button[data-export-excel], button[data-scope-menu], button[data-scope-clear], button[data-scope-apply]");
     if (!button) return;
     if (button.dataset.action === "monthly-report") {
       this.callbacks.onMonthlyReport?.();
@@ -297,20 +312,21 @@ export class AlertUI {
       this.callbacks.onRefresh?.();
       return;
     }
-    if (button.dataset.lessonMenu !== undefined) {
-      this.lessonMenuOpen = !this.lessonMenuOpen;
-      this.lessonDraft = this.lessonMenuOpen ? [...(this.state.selection.lessonIds || [])] : [];
+    if (button.dataset.scopeMenu) {
+      const kind = button.dataset.scopeMenu;
+      this.scopeMenuOpen = this.scopeMenuOpen === kind ? "" : kind;
+      this.scopeDraft = this.scopeMenuOpen ? selectedScopeIds(this.state.selection, kind) : [];
       this.renderFilters();
-      if (this.lessonMenuOpen) this.updateLessonMenuChecks();
+      this.root.querySelector(`[data-scope-menu="${kind}"]`)?.focus({ preventScroll: true });
       return;
     }
-    if (button.dataset.lessonClear !== undefined) {
-      this.lessonDraft = [];
-      this.updateLessonMenuChecks();
+    if (button.dataset.scopeClear !== undefined) {
+      this.scopeDraft = [];
+      this.updateScopeMenuChecks();
       return;
     }
-    if (button.dataset.lessonApply !== undefined) {
-      this.applyLessonSelection();
+    if (button.dataset.scopeApply !== undefined) {
+      this.applyScopeSelection();
       return;
     }
     if (button.dataset.copyIds !== undefined) {
@@ -339,48 +355,30 @@ export class AlertUI {
       if (event.target.value !== "") this.callbacks.onMonthlyHistoryChange?.(event.target.value);
       return;
     }
-    if (event.target.dataset.lessonOption !== undefined) {
-      const selected = new Set(this.lessonDraft);
+    if (this.scopeMenuOpen && event.target.dataset.scopeOption !== undefined) {
+      const selected = new Set(this.scopeDraft);
       if (event.target.checked) selected.add(event.target.value);
       else selected.delete(event.target.value);
-      this.lessonDraft = lessonOptionsDescending(this.state.catalog.lessons)
-        .map((option) => String(option.value))
-        .filter((value) => selected.has(value));
-      this.updateLessonMenuChecks();
+      this.scopeDraft = [...selected];
+      this.updateScopeMenuChecks();
       return;
     }
-    if (event.target.dataset.lessonAll !== undefined) {
-      this.lessonDraft = event.target.checked
-        ? lessonOptionsDescending(this.state.catalog.lessons).map((option) => String(option.value))
-        : [];
-      this.updateLessonMenuChecks();
+    if (this.scopeMenuOpen && event.target.dataset.scopeAll !== undefined) {
+      const boxes = this.root.querySelectorAll(".crm-alert-multi-select__menu input[data-scope-option]");
+      this.scopeDraft = event.target.checked ? [...boxes].map((box) => box.value) : [];
+      this.updateScopeMenuChecks();
       return;
     }
-    if (event.target.dataset.selection) {
-      const key = event.target.dataset.selection;
-      const value = event.target.value;
-      if (key === "campId") {
-        this.state.filters.type = "all";
-        this.state.selection = { campId: value, classId: "", lessonIds: [] };
-        this.state.catalog = { ...this.state.catalog, classes: [], lessons: [] };
-        this.state.issues = [];
-        this.state.meta = {};
-        this.copyFeedback = "";
-        this.render();
-        this.callbacks.onCampChange?.(value);
-        return;
+    if (this.scopeMenuOpen && event.target.dataset.scopeGroup !== undefined) {
+      const group = event.target.closest(".crm-alert-multi-select__group");
+      const selected = new Set(this.scopeDraft);
+      for (const box of group.querySelectorAll("input[data-scope-option]")) {
+        if (event.target.checked) selected.add(box.value);
+        else selected.delete(box.value);
       }
-      if (key === "classId") {
-        this.state.filters.type = "all";
-        this.state.selection = { ...this.state.selection, classId: value, lessonIds: [] };
-        this.state.catalog = { ...this.state.catalog, lessons: [] };
-        this.state.issues = [];
-        this.state.meta = {};
-        this.copyFeedback = "";
-        this.render();
-        this.callbacks.onClassChange?.(value);
-        return;
-      }
+      this.scopeDraft = [...selected];
+      this.updateScopeMenuChecks();
+      return;
     }
     if (event.target.dataset.filter && event.target.dataset.filter !== "query") {
       this.state.filters[event.target.dataset.filter] = event.target.value;
@@ -416,30 +414,54 @@ export class AlertUI {
     this.render();
   }
 
-  applyLessonSelection() {
-    const validIds = new Set((this.state.catalog.lessons || []).map((option) => String(option.value)));
-    const lessonIds = this.lessonDraft.filter((value) => validIds.has(String(value)));
-    this.lessonMenuOpen = false;
-    this.lessonDraft = [];
-    this.state.filters.type = "all";
-    this.state.selection = { ...this.state.selection, lessonIds };
-    this.state.issues = [];
-    this.state.meta = {};
-    this.copyFeedback = "";
-    this.render();
-    this.callbacks.onLessonChange?.(lessonIds);
+  closeScopeMenu({ restoreFocus = false } = {}) {
+    const kind = this.scopeMenuOpen;
+    this.scopeMenuOpen = "";
+    this.scopeDraft = [];
+    if (!kind) return;
+    this.renderFilters();
+    if (restoreFocus) this.root.querySelector(`[data-scope-menu="${kind}"]`)?.focus({ preventScroll: true });
   }
 
-  updateLessonMenuChecks() {
+  applyScopeSelection() {
+    const kind = this.scopeMenuOpen;
+    if (!kind) return;
+    const picker = SCOPE_PICKERS[kind];
+    const chosen = new Set(this.scopeDraft);
+    const ids = this.state.catalog[picker.catalog]
+      .map((option) => String(option.value))
+      .filter((id) => chosen.has(id));
+    const previous = selectedScopeIds(this.state.selection, kind);
+    if (kind !== "lesson" && previous.length === ids.length && previous.every((id) => chosen.has(id))) {
+      this.closeScopeMenu({ restoreFocus: true });
+      return;
+    }
+    this.closeScopeMenu({ restoreFocus: true });
+    this.state.filters.type = "all";
+    this.copyFeedback = "";
+    this.exportFeedback = "";
+    this.callbacks[picker.callback]?.(ids);
+  }
+
+  updateScopeMenuChecks() {
     const menu = this.root?.querySelector(".crm-alert-multi-select__menu");
     if (!menu) return;
-    const selected = new Set(this.lessonDraft.map(String));
-    const optionCheckboxes = [...menu.querySelectorAll("input[data-lesson-option]")];
-    for (const checkbox of optionCheckboxes) checkbox.checked = selected.has(String(checkbox.value));
-    const allCheckbox = menu.querySelector("input[data-lesson-all]");
-    if (!allCheckbox) return;
-    allCheckbox.checked = optionCheckboxes.length > 0 && optionCheckboxes.every((checkbox) => checkbox.checked);
-    allCheckbox.indeterminate = !allCheckbox.checked && optionCheckboxes.some((checkbox) => checkbox.checked);
+    const selected = new Set(this.scopeDraft);
+    for (const box of menu.querySelectorAll("input[data-scope-option]")) {
+      box.checked = selected.has(box.value);
+    }
+    const updateMaster = (container, selector) => {
+      const master = container.querySelector(selector);
+      const boxes = [...container.querySelectorAll("input[data-scope-option]")];
+      const count = boxes.filter((box) => box.checked).length;
+      master.checked = boxes.length > 0 && count === boxes.length;
+      master.indeterminate = count > 0 && count < boxes.length;
+    };
+    updateMaster(menu, "input[data-scope-all]");
+    for (const group of menu.querySelectorAll(".crm-alert-multi-select__group")) {
+      updateMaster(group, "input[data-scope-group]");
+    }
+    menu.querySelector("[data-scope-count]").textContent = `已勾选 ${selected.size} 项`;
   }
 
   render() {
@@ -582,7 +604,7 @@ export class AlertUI {
     const lastSync = ranking.lastSyncAt ? formatDate(ranking.lastSyncAt) : "尚未同步";
     target.innerHTML = `<div class="crm-alert-ranking__bar is-connected">
       <strong>${escapeHtml(ranking.username || "积分榜")}</strong><span>${escapeHtml(ranking.teacherId || "")} · ${escapeHtml(ranking.message || lastSync)}</span>
-      <button type="button" data-action="ranking-sync"${ranking.syncing || !this.state.selection.campId ? " disabled" : ""}>${ranking.syncing ? "同步中…" : "立即同步"}</button>
+      <button type="button" data-action="ranking-sync" title="选择一个营期后可同步积分"${ranking.syncing || selectedScopeIds(this.state.selection, "camp").length !== 1 ? " disabled" : ""}>${ranking.syncing ? "同步中…" : "立即同步"}</button>
       <small>CRM ${escapeHtml(ranking.crmTeacherId || "-")} · ${escapeHtml(lastSync)}</small>
     </div>`;
   }
@@ -598,39 +620,74 @@ export class AlertUI {
 
   renderFilters() {
     const target = this.root.querySelector(".crm-alert-filters");
-    const { catalog, selection, loading } = this.state;
-    const lessonOptions = lessonOptionsDescending(catalog.lessons);
-    const selectedIds = new Set((selection.lessonIds || []).map(String));
-    const draftIds = new Set(this.lessonDraft.map(String));
-    const selectedOptions = lessonOptions.filter((option) => selectedIds.has(String(option.value)));
-    const lessonLabel = selectedOptions.length === 1
-      ? selectedOptions[0].label
-      : selectedOptions.length > 1
-        ? `已选择 ${selectedOptions.length} 节课`
-        : "请选择课节";
-    const allDraftSelected = lessonOptions.length > 0 && lessonOptions.every((option) => draftIds.has(String(option.value)));
+    const { selection, loading } = this.state;
     target.innerHTML = `
       <div class="crm-alert-filter-grid">
-        <select data-selection="campId" aria-label="选择营期"${loading ? " disabled" : ""}>${optionMarkup(catalog.camps, selection.campId, "请选择营期")}</select>
-        <select data-selection="classId" aria-label="选择班级"${loading || !selection.campId ? " disabled" : ""}>${optionMarkup(catalog.classes, selection.classId, "请选择班级")}</select>
-        <div class="crm-alert-multi-select${this.lessonMenuOpen ? " is-open" : ""}">
-          <button type="button" class="crm-alert-multi-select__trigger" data-lesson-menu aria-haspopup="listbox" aria-expanded="${this.lessonMenuOpen}"${loading || !selection.classId || !lessonOptions.length ? " disabled" : ""}>
-            <span>${escapeHtml(lessonLabel)}</span><span aria-hidden="true">▾</span>
-          </button>
-          ${this.lessonMenuOpen ? `
-            <div class="crm-alert-multi-select__menu" role="listbox" aria-multiselectable="true">
-              <label class="crm-alert-multi-select__all"><input type="checkbox" data-lesson-all${allDraftSelected ? " checked" : ""}>全选</label>
-              <div class="crm-alert-multi-select__options">
-                ${lessonOptions.map((option) => `<label><input type="checkbox" data-lesson-option value="${escapeHtml(option.value)}"${draftIds.has(String(option.value)) ? " checked" : ""}><span>${escapeHtml(option.label)}</span></label>`).join("")}
-              </div>
-              <div class="crm-alert-multi-select__actions">
-                <button type="button" data-lesson-clear>清空</button>
-                <button type="button" class="is-primary" data-lesson-apply>确定</button>
-              </div>
-            </div>` : ""}
-        </div>
+        ${this.renderScopePicker("camp", loading)}
+        ${this.renderScopePicker("class", loading || !selectedScopeIds(selection, "camp").length)}
+        ${this.renderScopePicker("lesson", loading || !selectedScopeIds(selection, "class").length)}
         <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员姓名或 ID" aria-label="搜索学员" enterkeyhint="search" />
       </div>`;
+    if (this.scopeMenuOpen) this.updateScopeMenuChecks();
+  }
+
+  renderScopePicker(kind, disabled) {
+    const picker = SCOPE_PICKERS[kind];
+    const options = this.state.catalog[picker.catalog] || [];
+    const ids = new Set(selectedScopeIds(this.state.selection, kind));
+    const selected = options.filter((option) => ids.has(String(option.value)));
+    const allSelected = options.length > 1 && options.length === selected.length;
+    const label = selected.length === 1
+      ? selected[0].label
+      : selected.length > 1
+        ? `${allSelected ? "全部" : "已选"} ${selected.length} ${picker.unit}`
+        : `请选择${picker.label}`;
+    const open = this.scopeMenuOpen === kind && !disabled && options.length > 0;
+    const menuId = `crm-alert-scope-${kind}`;
+    const optionMarkup = (items) => items.map((option) => `
+      <label><input type="checkbox" data-scope-option value="${escapeHtml(option.value)}"><span>${escapeHtml(option.label)}</span></label>`).join("");
+    const groups = !open ? "" : groupScopeOptions(options).map((group) => {
+      const items = kind === "lesson" ? lessonOptionsDescending(group.options) : group.options;
+      if (!group.label) return optionMarkup(items);
+      return `<div class="crm-alert-multi-select__group" role="group" aria-label="${escapeHtml(group.label)}">
+        <label class="crm-alert-multi-select__group-title"><input type="checkbox" data-scope-group aria-label="全选 ${escapeHtml(group.label)} 的${picker.label}"><span>${escapeHtml(group.label)}</span></label>
+        ${optionMarkup(items)}
+      </div>`;
+    }).join("");
+    return `
+      <div class="crm-alert-multi-select${open ? " is-open" : ""}">
+        <button type="button" class="crm-alert-multi-select__trigger" data-scope-menu="${kind}"
+          aria-label="选择${picker.label}：${escapeHtml(label)}" aria-expanded="${open}"${open ? ` aria-controls="${menuId}"` : ""}${disabled || !options.length ? " disabled" : ""}>
+          <span>${escapeHtml(label)}</span><span aria-hidden="true">▾</span>
+        </button>
+        ${open ? `
+          <div id="${menuId}" class="crm-alert-multi-select__menu" role="group" aria-label="${picker.label}多选">
+            <label class="crm-alert-multi-select__all"><input type="checkbox" data-scope-all>全选</label>
+            <div class="crm-alert-multi-select__options">${groups}</div>
+            <div class="crm-alert-multi-select__actions">
+              <span data-scope-count aria-live="polite"></span>
+              <button type="button" data-scope-clear>清空</button>
+              <button type="button" class="is-primary" data-scope-apply>${kind === "lesson" ? "确定并查询" : "确定"}</button>
+            </div>
+          </div>` : ""}
+      </div>`;
+  }
+
+  combinedScope() {
+    const { selection } = this.state;
+    return selectedScopeIds(selection, "camp").length > 1 || selectedScopeIds(selection, "class").length > 1;
+  }
+
+  issueLocation(issue) {
+    const campId = String(issue.campId || "");
+    const camp = issue.campName || this.selectedOptionLabel(this.state.catalog.camps, campId) || campId;
+    const classId = String(issue.currentClassId || "");
+    const classOption = classId && this.state.catalog.classes.find((option) => {
+      if (String(option.campId || "") !== campId) return false;
+      return [option.crmId, option.classId, option.id, option.label].some((value) => value != null && String(value) === classId);
+    });
+    const className = classOption?.label || classId || (issue.queryClassNames || []).join("、");
+    return { camp, className };
   }
 
   renderSegments() {
@@ -651,16 +708,16 @@ export class AlertUI {
   renderResults() {
     if (!this.root) return;
     const target = this.root.querySelector(".crm-alert-results");
-    if (!this.state.selection.campId && !this.state.loading) {
-      target.innerHTML = '<div class="crm-alert-empty"><strong>请选择营期</strong><span>选择营期后会加载该营期下的班级。</span></div>';
+    if (!selectedScopeIds(this.state.selection, "camp").length && !this.state.loading) {
+      target.innerHTML = '<div class="crm-alert-empty"><strong>请选择营期</strong><span>可勾选多个营期，确认后加载对应班级。</span></div>';
       return;
     }
-    if (!this.state.selection.classId && !this.state.loading) {
-      target.innerHTML = '<div class="crm-alert-empty"><strong>请选择班级</strong><span>选择班级后会加载该营期的全部课节。</span></div>';
+    if (!selectedScopeIds(this.state.selection, "class").length && !this.state.loading) {
+      target.innerHTML = '<div class="crm-alert-empty"><strong>请选择班级</strong><span>在每个所选营期下勾选一个或多个班级。</span></div>';
       return;
     }
     if (!(this.state.selection.lessonIds || []).length && !this.state.loading) {
-      target.innerHTML = '<div class="crm-alert-empty"><strong>请选择课节</strong><span>可同时选择多节课，确认后加载该班级的作业数据。</span></div>';
+      target.innerHTML = '<div class="crm-alert-empty"><strong>请选择课节</strong><span>在每个所选营期下勾选课节，点击“确定并查询”汇总作业数据。</span></div>';
       return;
     }
     if (!this.state.meta?.refreshedAt && !this.state.loading && !this.state.error) {
@@ -682,7 +739,7 @@ export class AlertUI {
       </div>
       <div class="crm-alert-table-wrap">
         <table class="crm-alert-table">
-          <thead><tr><th>学生 ID</th><th>学生名字</th><th>课节</th><th>课中作业</th><th>课后作业</th><th>课后拓展</th></tr></thead>
+          <thead><tr><th>学生 ID</th><th>学生名字</th><th>${this.combinedScope() ? "课节 / 营期 / 班级" : "课节"}</th><th>课中作业</th><th>课后作业</th><th>课后拓展</th></tr></thead>
           <tbody>${visible.map((issue) => this.renderRow(issue)).join("")}</tbody>
         </table>
       </div>`;
@@ -692,10 +749,12 @@ export class AlertUI {
     const inClassDetails = this.renderTaskDetails("课中作业", issue.inClassHomework);
     const homeworkDetails = this.renderTaskDetails("课后作业", issue.homework);
     const extensionDetails = this.renderTaskDetails("课后拓展", issue.extensions);
+    const { camp, className } = this.combinedScope() ? this.issueLocation(issue) : {};
+    const location = [camp, className].filter(Boolean).join(" / ");
     return `<tr>
       <td><strong>${escapeHtml(issue.studentId || "--")}</strong></td>
       <td><strong>${escapeHtml(issue.studentName || "未命名学员")}</strong></td>
-      <td><strong>${escapeHtml(issue.lessonName || "--")}</strong></td>
+      <td><strong>${escapeHtml(issue.lessonName || "--")}</strong>${location ? `<small>${escapeHtml(location)}</small>` : ""}</td>
       <td>${inClassDetails || "--"}</td>
       <td>${homeworkDetails || "--"}</td>
       <td>${extensionDetails || "--"}<small>更新 ${escapeHtml(formatDate(issue.dataUpdatedAt))}</small></td>
@@ -762,12 +821,15 @@ export class AlertUI {
         sheetName = "本月未完成作业";
         filenameParts = ["CRM本月作业报告", report.meta?.monthLabel, exportTimestamp()];
       } else {
-        headers = EXPORT_HEADERS;
+        const combined = this.combinedScope();
+        headers = combined ? [...EXPORT_HEADERS.slice(0, 2), "营期", "上课班级", ...EXPORT_HEADERS.slice(2)] : EXPORT_HEADERS;
         rows = visible.map((issue) => {
+          const { camp, className } = combined ? this.issueLocation(issue) : {};
           const extensionDetails = taskDetailLines(issue.extensions).join("\n") || "--";
           return [
             String(issue.studentId || "--"),
             issue.studentName || "未命名学员",
+            ...(combined ? [camp || "--", className || "--"] : []),
             issue.lessonName || "--",
             taskDetailLines(issue.inClassHomework).join("\n") || "--",
             taskDetailLines(issue.homework).join("\n") || "--",
@@ -775,8 +837,8 @@ export class AlertUI {
           ];
         });
         sheetName = "作业明细";
-        const campLabel = this.selectedOptionLabel(this.state.catalog.camps, this.state.selection.campId);
-        const classLabel = this.selectedOptionLabel(this.state.catalog.classes, this.state.selection.classId);
+        const campLabel = combined ? "多营期班级" : this.selectedOptionLabel(this.state.catalog.camps, selectedScopeIds(this.state.selection, "camp")[0]);
+        const classLabel = combined ? "" : this.selectedOptionLabel(this.state.catalog.classes, selectedScopeIds(this.state.selection, "class")[0]);
         const filterLabel = FILTER_LABELS[this.state.filters.type] || "全部";
         filenameParts = ["CRM作业明细", campLabel, classLabel, filterLabel, exportTimestamp()];
       }
