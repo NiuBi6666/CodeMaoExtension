@@ -24,6 +24,7 @@ import {
   extractLessons,
   extractStudentPage,
   findDataUpdatedAt,
+  groupMonthlyRecordsByEndTime,
   normalizeCompletionRate,
   normalizeStudentRecord,
   selectLatestLessonJob,
@@ -91,6 +92,8 @@ test("本月报告只选择北京时间当月且已经结束的课节", () => {
     { value: "previous", endedAt: "2026-11-30T23:59:59+08:00" },
     { value: "ended", endedAt: "2026-12-03T10:00:00+08:00" },
     { value: "future", endedAt: "2026-12-05T10:00:00+08:00" },
+    { value: "P80", phase: "not-started", endedAt: "2026-12-03T10:00:00+08:00" },
+    { value: "P79", phase: "in-progress", endedAt: "2026-12-03T10:00:00+08:00" },
     { value: "unknown", endedAt: "" }
   ];
   equal(
@@ -133,23 +136,43 @@ test("本月报告区分未提交和已提交未通过并排除拓展", () => {
 });
 
 test("本月报告可补齐缺少日期的课节并继续严格筛选当月", async () => {
+  const checked = [];
   const result = await resolveCurrentMonthLessons({
     lessons: [
       { value: "known", label: "P1", endedAt: "2026-12-01T10:00:00+08:00" },
       { value: "resolved", label: "P2", endedAt: "" },
-      { value: "unresolved", label: "P3", endedAt: "" }
+      { value: "unresolved", label: "P3", endedAt: "" },
+      { value: "P80", startsAt: "2026-12-05T19:00:00+08:00" },
+      { value: "P79", phase: "in-progress" },
+      { value: "not-started", phase: "not-started" },
+      { value: "status-from-query" }
     ],
     campId: "camp",
     classId: "class",
     now: "2026-12-04T20:00:00+08:00",
     resolveLessonDate: async ({ lessonOption }) => {
+      checked.push(lessonOption.value);
       if (lessonOption.value === "resolved") return { endedAt: "2026-12-03T10:00:00+08:00" };
-      throw new Error("无时间");
+      if (lessonOption.value === "status-from-query") return { phase: "in-progress", endedAt: "2026-12-03T10:00:00+08:00" };
+      return { dataUpdatedAt: "2026-12-04T10:00:00+08:00" };
     }
   });
   equal(result.lessons.map((lesson) => lesson.value), ["known", "resolved"]);
   equal(result.unresolvedCount, 1);
-  ok(result.warnings.some((warning) => warning.includes("P3")));
+  equal(result.warnings, ["1 个课节无法确认结束时间，已跳过"]);
+  equal(checked, ["resolved", "unresolved", "status-from-query"]);
+});
+
+test("月报逐班排除未开课、开课中以及未来课节记录", () => {
+  const records = [
+    { studentId: "1", raw: { lessonStatus: { desc: "已下课" }, classEndTime: "2026-12-03 11:00:00" } },
+    { studentId: "2", raw: { lessonStatusName: "未开课" } },
+    { studentId: "3", raw: { lessonState: "开课中" } },
+    { studentId: "4", raw: { classEndTime: "2026-12-05 20:00:00" } },
+    { studentId: "5", raw: { lessonStartTime: "2026-12-05 19:00:00" } }
+  ];
+  const grouped = groupMonthlyRecordsByEndTime(records, { endedAt: "2026-12-03 10:00:00" }, "2026-12-04 20:00:00");
+  equal([...grouped.entries()].map(([time, rows]) => [time, rows.map((row) => row.studentId)]), [["2026-12-03 11:00:00", ["1"]]]);
 });
 
 function concatBytes(parts) {
@@ -463,6 +486,11 @@ test("课次解析兼容 lbkCourseId 和 lessonIds", () => {
   const lessons = extractLessons({ data: [{ lbkCourseId: 31, lbkCourseName: "P31", lessonIds: [901], endTime: "2026-07-18 10:00:00" }] });
   equal(lessons[0].requestFields.lessonIds, [901]);
   equal(lessons[0].name, "P31");
+  equal(lessons[0].confirmedEndAt, "2026-07-18 10:00:00");
+  const [notStarted] = extractLessons({ data: [{ lbkCourseId: 80, lbkCourseName: "P80", startTime: "2026-12-12 19:00:00", lessonStatus: { desc: "未开课" } }] });
+  equal(notStarted.phase, "not-started");
+  equal(notStarted.startsAt, "2026-12-12 19:00:00");
+  equal(notStarted.confirmedEndAt, "");
 });
 
 test("默认只选择当前月最后一次已结束课次", () => {
@@ -1024,7 +1052,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.5.0");
+  equal(manifest.version, "1.5.1");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [

@@ -18,13 +18,18 @@ export function currentShanghaiMonthKey(now = new Date()) {
   return key;
 }
 
+function lessonCanBeCounted(lesson, now) {
+  const startsAt = parseDate(lesson?.startsAt);
+  return lesson?.phase !== "not-started" && lesson?.phase !== "in-progress" && (!startsAt || startsAt <= now);
+}
+
 export function selectCurrentMonthEndedLessons(lessons, now = new Date()) {
   const current = parseDate(now);
   if (!current) throw new Error("无法识别当前时间");
   const monthKey = currentShanghaiMonthKey(current);
   return (lessons || []).filter((lesson) => {
     const endedAt = parseDate(lesson?.endedAt);
-    return Boolean(endedAt && endedAt <= current && issueMonthKey({ lessonEndedAt: endedAt }) === monthKey);
+    return Boolean(lessonCanBeCounted(lesson, current) && endedAt && endedAt <= current && issueMonthKey({ lessonEndedAt: endedAt }) === monthKey);
   });
 }
 
@@ -39,7 +44,10 @@ export async function resolveCurrentMonthLessons({
   const resolved = [];
   const warnings = [];
   let unresolvedCount = 0;
+  const current = parseDate(now);
+  if (!current) throw new Error("无法识别当前时间");
   for (const [index, lesson] of lessons.entries()) {
+    if (!lessonCanBeCounted(lesson, current)) continue;
     let endedAt = lesson?.endedAt || "";
     if (!parseDate(endedAt)) {
       onProgress({
@@ -49,6 +57,7 @@ export async function resolveCurrentMonthLessons({
       });
       try {
         const result = await resolveLessonDate({ campId, classId, lessonOption: lesson });
+        if (!lessonCanBeCounted(result, current)) continue;
         endedAt = result?.endedAt || "";
       } catch (error) {
         warnings.push(`${lesson?.label || lesson?.value || "未知课节"}：${error?.message || "日期读取失败"}`);
@@ -57,7 +66,7 @@ export async function resolveCurrentMonthLessons({
     if (!parseDate(endedAt)) unresolvedCount += 1;
     else resolved.push({ ...lesson, endedAt });
   }
-  if (unresolvedCount) warnings.push(`${unresolvedCount} 个课节无法识别上课时间，已跳过`);
+  if (unresolvedCount) warnings.push(`${unresolvedCount} 个课节无法确认结束时间，已跳过`);
   return {
     lessons: selectCurrentMonthEndedLessons(resolved, now),
     warnings,
@@ -147,7 +156,7 @@ export async function buildMonthlyHomeworkReport({
     try {
       const [classCatalog, lessonCatalog] = await Promise.all([
         loadClassCatalog(camp.value),
-        loadLessonCatalog(camp.value)
+        loadLessonCatalog(camp.value, { endedLessonsOnly: true })
       ]);
       const firstClassId = classCatalog.classes?.[0]?.value;
       if (!firstClassId) {
@@ -178,6 +187,7 @@ export async function buildMonthlyHomeworkReport({
         roster,
         overrides,
         now,
+        endedLessonsOnly: true,
         onProgress: ({ completed, total, label }) => onProgress({
           completed,
           total,

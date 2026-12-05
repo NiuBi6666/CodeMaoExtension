@@ -38,6 +38,28 @@ function firstDate(object, keys) {
   return "";
 }
 
+const LESSON_END_FIELDS = ["actualEndTime", "liveEndTime", "lessonEndTime", "classEndTime", "courseEndTime", "endedAt"];
+const LESSON_START_FIELDS = ["lessonStartTime", "classStartTime", "courseStartTime", "liveStartTime", "startTime", "beginTime"];
+
+export function lessonPhaseFromRecord(record, includeGenericFields = false) {
+  const keys = [
+    "lessonStatusName", "lessonStateName", "classStatusName", "liveStatusName", "courseStatusName",
+    "lessonStatus", "lessonState", "classStatus", "liveStatus", "liveState", "courseStatus"
+  ];
+  if (includeGenericFields) keys.push("statusName", "stateName", "status", "state");
+  for (const key of keys) {
+    const value = record?.[key];
+    for (const label of [value?.desc, value?.name, value?.label, value]) {
+      if (typeof label !== "string") continue;
+      const status = normalizeText(label).replace(/[\s_-]/g, "");
+      if (/^(未开课|未开始|未上课|待开课|notstarted|unstarted|upcoming)$/i.test(status)) return "not-started";
+      if (/^(开课中|上课中|进行中|直播中|inprogress|ongoing|living)$/i.test(status)) return "in-progress";
+      if (/^(已下课|已结束|已完课|下课|结束|ended|finished|completed|end)$/i.test(status)) return "ended";
+    }
+  }
+  return "";
+}
+
 function primitiveFields(object, expression) {
   const result = {};
   for (const [key, value] of Object.entries(object || {})) {
@@ -159,11 +181,19 @@ export function extractLessons(payload) {
     const id = normalizeId(firstValue(raw, ["lbkCourseId", "campLessonId", "lessonId", "courseLessonId", "id"]));
     const name = normalizeText(firstValue(raw, ["lbkCourseName", "lessonName", "courseName", "name", "title"]));
     if (!id || !name) continue;
-    let endedAt = firstDate(raw, [
-      "lessonEndTime", "classEndTime", "courseEndTime", "endTime", "endedAt",
-      "lessonStartTime", "classStartTime", "courseStartTime", "liveStartTime", "startTime", "beginTime",
+    let confirmedEndAt = firstDate(raw, [...LESSON_END_FIELDS, "endTime"]);
+    const startsAt = firstDate(raw, LESSON_START_FIELDS);
+    const phase = lessonPhaseFromRecord(raw, true);
+    let endedAt = confirmedEndAt || firstDate(raw, [
+      ...LESSON_START_FIELDS,
       "lessonDate", "classDate", "courseDate", "startDate"
     ]);
+    if (!confirmedEndAt) {
+      walkObjects(raw, (value) => {
+        if (confirmedEndAt || Array.isArray(value)) return;
+        confirmedEndAt = firstDate(value, LESSON_END_FIELDS);
+      }, 3);
+    }
     if (!endedAt) {
       walkObjects(raw, (value) => {
         if (endedAt || Array.isArray(value)) return;
@@ -188,7 +218,7 @@ export function extractLessons(payload) {
       name,
       lessonName: name
     };
-    byId.set(id, { id, name, endedAt, requestFields, raw });
+    byId.set(id, { id, name, endedAt, confirmedEndAt, startsAt, phase, requestFields, raw });
   }
   return [...byId.values()];
 }
@@ -494,13 +524,13 @@ export function extractStudentPage(payload) {
 
 export function findLessonEndedAt(payload, records = []) {
   for (const record of records) {
-    const value = firstDate(record.raw || record, ["lessonEndTime", "classEndTime", "courseEndTime", "endedAt", "endTime"]);
+    const value = firstDate(record.raw || record, [...LESSON_END_FIELDS, "endTime"]);
     if (value) return value;
   }
   let result = "";
   walkObjects(payload, (value) => {
     if (result || Array.isArray(value)) return;
-    result = firstDate(value, ["lessonEndTime", "classEndTime", "courseEndTime", "endedAt"]);
+    result = firstDate(value, LESSON_END_FIELDS);
   }, 4);
   return result;
 }
@@ -589,7 +619,7 @@ export async function loadClassCatalog(campId) {
   };
 }
 
-export async function loadLessonCatalog(campId) {
+export async function loadLessonCatalog(campId, { endedLessonsOnly = false } = {}) {
   const { bridge, state, teacherId, camps } = await loadCrmContext();
   const selectedCampId = normalizeId(campId);
   const camp = camps.find((item) => item.id === selectedCampId);
@@ -599,7 +629,7 @@ export async function loadLessonCatalog(campId) {
   }
   const response = await bridge.replay("lessons", { teacherId, campId: camp.id, allClasses: true });
   const lessonJobs = extractLessons(response.data).map((lesson) => ({ camp, lesson }));
-  const lessons = lessonOptionsFromJobs(lessonJobs);
+  const lessons = lessonOptionsFromJobs(lessonJobs, endedLessonsOnly);
   if (!lessons.length) throw new Error("该营期下没有可识别的课节");
   return {
     teacherId,
@@ -645,7 +675,7 @@ function lessonHintScore(lesson, hint) {
   return hintCourseIds.has(normalizeId(fields.courseId)) ? 1 : 0;
 }
 
-function lessonOptionsFromJobs(jobs) {
+function lessonOptionsFromJobs(jobs, endedLessonsOnly = false) {
   const values = new Map();
   (jobs || [])
     .map((job, index) => ({ job, index, endedAt: parseDate(job?.lesson?.endedAt) }))
@@ -661,7 +691,10 @@ function lessonOptionsFromJobs(jobs) {
         values.set(value, {
           value,
           label: normalizeText(job.lesson.name) || value,
-          endedAt: job.lesson.endedAt || "",
+          endedAt: endedLessonsOnly
+            ? job.lesson.confirmedEndAt || (job.lesson.phase === "ended" ? job.lesson.startsAt : "")
+            : job.lesson.endedAt || "",
+          ...(endedLessonsOnly ? { phase: job.lesson.phase, startsAt: job.lesson.startsAt } : {}),
           requestFields: { ...(job.lesson.requestFields || {}) }
         });
       }
@@ -756,10 +789,14 @@ async function fetchStudentPages(bridge, teacherId, camp, lesson, classId = "", 
   records.push(...additionalRecords.flat());
   const totalData = totalResponse?.data || null;
   const dataUpdatedAt = findDataUpdatedAt(totalData) || findDataUpdatedAt(first.data);
+  const explicitEndAt = findLessonEndedAt(first.data, firstPage.records);
+  const lessonPhase = lessonPhaseFromRecord(first.data) || lessonPhaseFromRecord(first.data?.data);
   return {
     records,
     dataUpdatedAt,
-    lessonEndedAt: findLessonEndedAt(first.data, firstPage.records) || inferLessonEndedAt(dataUpdatedAt)
+    confirmedEndAt: explicitEndAt || findLessonEndedAt(totalData),
+    lessonPhase,
+    lessonEndedAt: explicitEndAt || inferLessonEndedAt(dataUpdatedAt)
   };
 }
 
@@ -794,8 +831,9 @@ export async function resolveLessonEndedAt({ campId = "", classId = "", lessonOp
     firstPageOnly: true
   });
   return {
-    endedAt: lesson.endedAt || page.lessonEndedAt || "",
-    dataUpdatedAt: page.dataUpdatedAt || ""
+    endedAt: page.confirmedEndAt || "",
+    phase: page.lessonPhase || page.records.map((record) => lessonPhaseFromRecord(record.raw))
+      .find((phase) => phase === "not-started" || phase === "in-progress") || ""
   };
 }
 
@@ -913,12 +951,31 @@ async function fetchLearningSituation(bridge, teacherId, camp) {
   return records;
 }
 
+export function groupMonthlyRecordsByEndTime(records, lesson, now) {
+  const current = parseDate(now);
+  const monthKey = issueMonthKey({ lessonEndedAt: current });
+  const byEndTime = new Map();
+  for (const record of records) {
+    const phase = lessonPhaseFromRecord(record.raw);
+    if (phase === "not-started" || phase === "in-progress") continue;
+    const startsAt = parseDate(firstDate(record.raw, LESSON_START_FIELDS));
+    const end = firstDate(record.raw, LESSON_END_FIELDS) || lesson.endedAt;
+    const date = parseDate(end);
+    if (!date || date > current || (startsAt && startsAt > current)) continue;
+    if (issueMonthKey({ lessonEndedAt: date }) !== monthKey) continue;
+    if (!byEndTime.has(end)) byEndTime.set(end, []);
+    byEndTime.get(end).push(record);
+  }
+  return byEndTime;
+}
+
 export async function collectCampLessonIssues({
   campId = "",
   lessonOptions = [],
   roster = [],
   overrides = {},
   now = new Date(),
+  endedLessonsOnly = false,
   onProgress = () => {}
 }) {
   const context = await loadCrmContext();
@@ -993,20 +1050,25 @@ export async function collectCampLessonIssues({
     };
     try {
       const page = await fetchStudentPages(bridge, teacherId, camp, lesson, "");
+      if (endedLessonsOnly && (page.lessonPhase === "not-started" || page.lessonPhase === "in-progress")) return;
       for (const record of page.records) {
         if (!record.currentClassTime) record.currentClassTime = schedules.get(record.currentClassId) || "";
       }
-      const effectiveLesson = { ...lesson, endedAt: lesson.endedAt || page.lessonEndedAt || "" };
-      allIssues.push(...buildIssues({
-        records: page.records,
-        roster: resolvedRoster,
-        overrides,
-        camp,
-        lesson: effectiveLesson,
-        dataUpdatedAt: page.dataUpdatedAt,
-        includeAll: true,
-        now
-      }));
+      const recordsByEnd = endedLessonsOnly
+        ? groupMonthlyRecordsByEndTime(page.records, lesson, now)
+        : new Map([[lesson.endedAt || page.lessonEndedAt || "", page.records]]);
+      for (const [endedAt, records] of recordsByEnd) {
+        allIssues.push(...buildIssues({
+          records,
+          roster: resolvedRoster,
+          overrides,
+          camp,
+          lesson: { ...lesson, endedAt },
+          dataUpdatedAt: page.dataUpdatedAt,
+          includeAll: true,
+          now
+        }));
+      }
     } catch (error) {
       failures += 1;
       warnings.push(`${camp.name} / ${lessonName}：${error?.message || "读取失败"}`);
