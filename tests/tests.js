@@ -817,8 +817,6 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   ok(ui.root.textContent.includes("2026年12月未完成作业"));
   ok(ui.root.textContent.includes("测试学员"));
   equal(ui.visibleMonthlyRows().map((row) => row.studentId), ["1001", "1001", "1001"]);
-  ok(Boolean(ui.root.querySelector("[data-copy-ids]")));
-  ok(Boolean(ui.root.querySelector("[data-export-excel]")));
   equal(ui.root.querySelectorAll("[data-monthly-history] option").length, 2);
   ui.open();
   const table = ui.root.querySelector(".crm-alert-monthly-table");
@@ -841,7 +839,8 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   equal(getComputedStyle(header).position, "sticky");
   equal(getComputedStyle(header).textAlign, "left");
   equal(getComputedStyle(row.cells[0]).verticalAlign, "top");
-  equal(Math.round(header.getBoundingClientRect().width), 132);
+  equal(Math.round(header.getBoundingClientRect().width), 150);
+  equal(getComputedStyle(table).tableLayout, "fixed");
 
   const region = table.closest(".crm-alert-student-table-wrap");
   const compact = matchMedia("(max-width: 720px)").matches;
@@ -855,7 +854,66 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   const history = ui.root.querySelector("[data-monthly-history]");
   const query = ui.root.querySelector(".crm-alert-monthly-controls input");
   equal(getComputedStyle(history.parentElement).display, "grid");
-  equal(history.getBoundingClientRect().top === query.getBoundingClientRect().top, !matchMedia("(max-width: 420px)").matches);
+  const stackedFilters = matchMedia("(max-width: 420px)").matches;
+  equal(history.getBoundingClientRect().top === query.getBoundingClientRect().top, !stackedFilters);
+  if (!stackedFilters) equal(Math.round(history.getBoundingClientRect().width), 160);
+
+  // The CRM can load its own form and table styles after the extension.
+  const hostStyle = document.createElement("style");
+  hostStyle.textContent = `
+    .crm-alert-monthly-controls input, .crm-alert-monthly-controls select { height: 22px; border-radius: 0; }
+    .crm-alert-monthly-table th, .crm-alert-monthly-table td { text-align: center; vertical-align: middle; }
+  `;
+  document.head.append(hostStyle);
+  try {
+    for (const control of [history, query]) {
+      const style = getComputedStyle(control);
+      equal([style.height, style.borderRadius, style.borderLeftColor, style.paddingLeft], ["36px", "6px", "rgb(209, 213, 219)", "12px"]);
+    }
+    query.focus({ preventScroll: true });
+    equal(getComputedStyle(query).borderLeftColor, "rgb(22, 119, 255)");
+    query.blur();
+    for (const cell of [...table.tHead.rows[0].cells, ...row.cells]) {
+      equal([getComputedStyle(cell).textAlign, getComputedStyle(cell).verticalAlign], ["left", "top"]);
+    }
+  } finally {
+    hostStyle.remove();
+  }
+
+  const title = ui.root.querySelector(".crm-alert-monthly-caption");
+  equal([getComputedStyle(title).marginTop, getComputedStyle(title).marginBottom], ["14px", "10px"]);
+  equal(getComputedStyle(title.querySelector("strong")).fontSize, "15px");
+  equal(getComputedStyle(title.querySelector("span")).fontSize, "12px");
+  const summary = ui.root.querySelector(".crm-alert-summary");
+  equal(getComputedStyle(summary).gap, "12px");
+  const metrics = [...summary.querySelectorAll("[data-monthly-metric]")];
+  equal(metrics.map((metric) => getComputedStyle(metric.querySelector("strong")).color), [
+    "rgb(15, 118, 110)", "rgb(239, 68, 68)", "rgb(217, 119, 6)", "rgb(71, 85, 105)"
+  ]);
+  for (const metric of metrics) {
+    const style = getComputedStyle(metric);
+    equal([style.borderLeftColor, style.backgroundColor], ["rgb(226, 232, 240)", "rgb(255, 255, 255)"]);
+    ok(Number.parseFloat(style.borderRadius) > 0);
+  }
+  const modeButton = ui.root.querySelector('.crm-alert-header [data-action="monthly-report"]');
+  equal(modeButton.getAttribute("aria-pressed"), "true");
+  equal(getComputedStyle(modeButton).backgroundColor, "rgb(239, 246, 255)");
+  for (const action of ["copy-ids", "export-excel"]) {
+    const button = ui.root.querySelector(`[data-${action}]`);
+    equal(getComputedStyle(button).justifyContent, "center");
+    equal(button.querySelector(".crm-alert-action-icon").getAttribute("aria-hidden"), "true");
+  }
+
+  const lessonHeading = row.cells[2].querySelector(".crm-alert-monthly-lesson-heading");
+  equal(getComputedStyle(lessonHeading.querySelector("small")).color, "rgb(148, 163, 184)");
+  const workType = row.cells[2].querySelector(".crm-alert-monthly-work-type");
+  equal(getComputedStyle(workType).backgroundColor, "rgb(241, 245, 249)");
+  const unsubmittedBadge = row.cells[2].querySelector(".crm-alert-monthly-status--unsubmitted");
+  equal(getComputedStyle(unsubmittedBadge).backgroundColor, "rgb(254, 242, 242)");
+  const progress = row.cells[2].querySelector(".crm-alert-monthly-progress");
+  equal([...progress.children].map((value) => value.textContent), ["完成 0/2", "通过 0/2"]);
+  ok(getComputedStyle(progress).fontFamily.includes("monospace"));
+
   history.value = "0";
   if (horizontalOffset > 0) region.scrollLeft = horizontalOffset;
   ui.renderActiveResults();
@@ -864,7 +922,9 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
     equal(ui.root.querySelector(".crm-alert-student-table-wrap").scrollLeft, horizontalOffset);
   }
   ui.root.querySelector('[data-monthly-filter="unpassed"]').click();
-  equal(ui.root.querySelector(".crm-alert-monthly-status--unpassed").textContent, "已提交未通过");
+  const unpassedBadge = ui.root.querySelector(".crm-alert-monthly-status--unpassed");
+  equal(unpassedBadge.textContent, "已提交未通过");
+  equal(getComputedStyle(unpassedBadge).backgroundColor, "rgb(255, 247, 237)");
   equal(ui.root.querySelectorAll(".crm-alert-monthly-table tbody tr").length, 2);
   ok(!ui.root.querySelector(".crm-alert-monthly-table tbody").textContent.includes("P2-综合练习"));
   ui.root.querySelector('[data-monthly-filter="all"]').click();
@@ -872,6 +932,8 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   equal(allRows.map((item) => item.querySelector(".crm-alert-student-id").textContent).sort(), ["1001", "1002"]);
   const firstStudentRow = allRows.find((item) => item.querySelector(".crm-alert-student-id").textContent === "1001");
   equal([...firstStudentRow.cells[1].querySelectorAll(".crm-alert-lesson-issue strong")].map((lesson) => lesson.textContent), ["P2-综合练习", "P1-基础练习"]);
+  ui.update({ monthlyReport: { active: false } });
+  equal(modeButton.getAttribute("aria-pressed"), "false");
   ui.triggerAnchorObserver?.disconnect();
   ui.root.remove();
 });
@@ -962,7 +1024,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.4.9");
+  equal(manifest.version, "1.5.0");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [

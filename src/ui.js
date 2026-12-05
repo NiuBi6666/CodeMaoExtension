@@ -255,7 +255,7 @@ export class AlertUI {
         <header class="crm-alert-header">
           <div><h2>作业统计</h2></div>
           <div class="crm-alert-header__actions">
-            <button type="button" data-action="monthly-report">本月未交作业</button>
+            <button type="button" data-action="monthly-report" aria-pressed="false">本月未交作业</button>
             <button class="crm-alert-icon-button" type="button" data-action="close" title="关闭" aria-label="关闭">×</button>
           </div>
         </header>
@@ -555,8 +555,11 @@ export class AlertUI {
 
   render() {
     if (!this.root) return;
+    const monthlyActive = Boolean(this.state.monthlyReport?.active);
+    this.root.classList.toggle("is-monthly-report", monthlyActive);
+    this.root.querySelector('.crm-alert-header [data-action="monthly-report"]').setAttribute("aria-pressed", String(monthlyActive));
     this.renderStatus();
-    if (this.state.monthlyReport?.active) {
+    if (monthlyActive) {
       this.renderMonthlyReport();
       return;
     }
@@ -577,10 +580,10 @@ export class AlertUI {
     const uniqueStudents = new Set(rows.map((row) => row.studentId).filter(Boolean));
 
     this.root.querySelector(".crm-alert-summary").innerHTML = `
-      <div class="crm-alert-summary__item crm-alert-summary__item--transfer"><span>涉及学员</span><strong>${uniqueStudents.size}</strong></div>
-      <div class="crm-alert-summary__item crm-alert-summary__item--homework"><span>未提交明细</span><strong>${meta.unsubmittedCount || 0}</strong></div>
-      <div class="crm-alert-summary__item crm-alert-summary__item--extension"><span>已提交未通过</span><strong>${meta.unpassedCount || 0}</strong></div>
-      <div class="crm-alert-summary__item crm-alert-summary__item--transfer"><span>已查班级 / 课节</span><strong>${meta.classCount || 0} / ${meta.lessonCount || 0}</strong></div>`;
+      <div class="crm-alert-summary__item" data-monthly-metric="students"><span>涉及学员</span><strong>${uniqueStudents.size}</strong></div>
+      <div class="crm-alert-summary__item" data-monthly-metric="unsubmitted"><span>未提交明细</span><strong>${meta.unsubmittedCount || 0}</strong></div>
+      <div class="crm-alert-summary__item" data-monthly-metric="unpassed"><span>已提交未通过</span><strong>${meta.unpassedCount || 0}</strong></div>
+      <div class="crm-alert-summary__item" data-monthly-metric="scanned"><span>已查班级 / 课节</span><strong>${meta.classCount || 0} / ${meta.lessonCount || 0}</strong></div>`;
 
     const historyOptions = (report.history || []).map((entry, index) => {
       const label = `${entry.meta?.monthLabel || "历史报告"} · ${formatDate(entry.meta?.generatedAt || entry.savedAt)}`;
@@ -656,13 +659,17 @@ export class AlertUI {
       const location = [lesson.campName, lesson.className].filter(Boolean).join(" / ");
       const details = [location, lesson.lessonEndedAt && formatDate(lesson.lessonEndedAt)].filter(Boolean).join(" · ");
       return `<div class="crm-alert-lesson-issue">
-        <strong>${escapeHtml(lesson.lessonName || "未命名课节")}</strong>
-        ${details ? `<small>${escapeHtml(details)}</small>` : ""}
+        <div class="crm-alert-monthly-lesson-heading">
+          <strong>${escapeHtml(lesson.lessonName || "未命名课节")}</strong>
+          ${details ? `<small>${escapeHtml(details)}</small>` : ""}
+        </div>
         ${lesson.tasks.map((task) => `<div class="crm-alert-lesson-badges">
           <span class="crm-alert-lesson-badge crm-alert-monthly-work-type">${escapeHtml(task.workType || "作业")}</span>
           <span class="crm-alert-lesson-badge crm-alert-monthly-status--${escapeHtml(task.status)}">${escapeHtml(task.statusLabel)}</span>
-          <span class="crm-alert-lesson-badge">完成 ${escapeHtml(task.submitted)}/${escapeHtml(task.total)}</span>
-          <span class="crm-alert-lesson-badge">通过 ${escapeHtml(task.passed)}/${escapeHtml(task.total)}</span>
+          <span class="crm-alert-monthly-progress">
+            <span>完成 ${escapeHtml(task.submitted)}/${escapeHtml(task.total)}</span>
+            <span>通过 ${escapeHtml(task.passed)}/${escapeHtml(task.total)}</span>
+          </span>
         </div>`).join("")}
       </div>`;
     }).join("");
@@ -842,8 +849,8 @@ export class AlertUI {
 
   renderResultActions(copyLabel) {
     return `<div class="crm-alert-result-actions">
-      <button type="button" data-copy-ids><i class="crm-alert-action-icon crm-alert-action-icon--copy" aria-hidden="true"></i>${escapeHtml(this.copyFeedback || copyLabel)}</button>
-      <button type="button" data-export-excel><i class="crm-alert-action-icon crm-alert-action-icon--export" aria-hidden="true"></i>${escapeHtml(this.exportFeedback || "导出 Excel")}</button>
+      <button type="button" data-copy-ids><i class="crm-alert-action-icon crm-alert-action-icon--copy" aria-hidden="true"></i><span>${escapeHtml(this.copyFeedback || copyLabel)}</span></button>
+      <button type="button" data-export-excel><i class="crm-alert-action-icon crm-alert-action-icon--export" aria-hidden="true"></i><span>${escapeHtml(this.exportFeedback || "导出 Excel")}</span></button>
     </div>`;
   }
 
