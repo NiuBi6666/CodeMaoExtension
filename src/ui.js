@@ -132,7 +132,6 @@ export class AlertUI {
       issues: [],
       summaryIssues: null,
       meta: {},
-      ranking: { connected: false, syncing: false, lastSyncAt: "", message: "" },
       catalog: { camps: [], classes: [], lessons: [] },
       selection: { campId: "", classId: "", lessonIds: [] },
       filters: { type: "all", query: "" },
@@ -170,7 +169,6 @@ export class AlertUI {
         </div>
         <div class="crm-alert-body">
           <section class="crm-alert-status" aria-live="polite"></section>
-          <section class="crm-alert-ranking" aria-label="积分同步"></section>
           <section class="crm-alert-summary"></section>
           <section class="crm-alert-filters"></section>
           <section class="crm-alert-segments" aria-label="异常类型筛选"></section>
@@ -293,14 +291,6 @@ export class AlertUI {
       this.state.monthlyReport = { ...this.state.monthlyReport, filter: button.dataset.monthlyFilter };
       this.copyFeedback = "";
       this.render();
-      return;
-    }
-    if (button.dataset.action === "ranking-sync") {
-      this.callbacks.onRankingSync?.();
-      return;
-    }
-    if (button.dataset.action === "ranking-retry") {
-      this.callbacks.onRankingRetry?.();
       return;
     }
     if (button.dataset.action === "reset") {
@@ -474,7 +464,6 @@ export class AlertUI {
     const summarySource = Array.isArray(this.state.summaryIssues) ? this.state.summaryIssues : this.state.issues;
     const countedIssues = filterIssues(summarySource, { ...this.state.filters, type: "all" });
     const counts = aggregateCounts(countedIssues);
-    this.renderRanking();
     this.renderSummary(counts);
     this.renderFilters();
     this.renderSegments();
@@ -488,7 +477,6 @@ export class AlertUI {
     const meta = report.meta || {};
     const uniqueStudents = new Set(rows.map((row) => row.studentId).filter(Boolean));
 
-    this.root.querySelector(".crm-alert-ranking").innerHTML = "";
     this.root.querySelector(".crm-alert-summary").innerHTML = `
       <div class="crm-alert-summary__item crm-alert-summary__item--absence"><span>涉及学员</span><strong>${uniqueStudents.size}</strong></div>
       <div class="crm-alert-summary__item crm-alert-summary__item--homework"><span>未提交明细</span><strong>${meta.unsubmittedCount || 0}</strong></div>
@@ -588,25 +576,6 @@ export class AlertUI {
     } else {
       target.innerHTML = "";
     }
-  }
-
-  renderRanking() {
-    const target = this.root.querySelector(".crm-alert-ranking");
-    const ranking = this.state.ranking || {};
-    if (!ranking.connected) {
-      target.innerHTML = `<div class="crm-alert-ranking__bar">
-        <strong>积分榜</strong>
-        <span>${escapeHtml(ranking.message || "正在识别 CRM 教师")}</span>
-        ${ranking.syncing ? "" : '<button type="button" data-action="ranking-retry">重试</button>'}
-      </div>`;
-      return;
-    }
-    const lastSync = ranking.lastSyncAt ? formatDate(ranking.lastSyncAt) : "尚未同步";
-    target.innerHTML = `<div class="crm-alert-ranking__bar is-connected">
-      <strong>${escapeHtml(ranking.username || "积分榜")}</strong><span>${escapeHtml(ranking.teacherId || "")} · ${escapeHtml(ranking.message || lastSync)}</span>
-      <button type="button" data-action="ranking-sync" title="选择一个营期后可同步积分"${ranking.syncing || selectedScopeIds(this.state.selection, "camp").length !== 1 ? " disabled" : ""}>${ranking.syncing ? "同步中…" : "立即同步"}</button>
-      <small>CRM ${escapeHtml(ranking.crmTeacherId || "-")} · ${escapeHtml(lastSync)}</small>
-    </div>`;
   }
 
   renderSummary(counts) {

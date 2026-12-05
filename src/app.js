@@ -7,13 +7,6 @@ import {
   saveMonthlyReportHistory,
   setHomeClassOverride
 } from "./storage.js";
-import {
-  ensureRankingConnection,
-  rankingStatus,
-  rememberRankingCamp,
-  startRankingScheduler,
-  syncRankingCamp
-} from "./ranking-sync.js";
 import { AlertUI } from "./ui.js";
 import { buildMonthlyHomeworkReport } from "./monthly-report.js";
 import { querySelectedScopes } from "./batch-query.js";
@@ -35,18 +28,11 @@ export async function startApp() {
   let selection = { campIds: [], classIds: [], lessonIds: [] };
   const classesByCamp = new Map();
   const lessonsByCamp = new Map();
-  let ranking = { connected: false, syncing: false, lastSyncAt: "", message: "" };
   let monthlyReport = { active: false, filter: "unsubmitted", rows: [], meta: {}, history: monthlyHistory };
-
-  const updateRanking = (patch) => {
-    ranking = { ...ranking, ...patch };
-    ui.update({ ranking });
-  };
 
   const ui = new AlertUI({
     onOpen: async () => {
       ui.open();
-      if (!ranking.connected && !ranking.syncing) void refreshRankingConnection();
       if (!catalog.camps.length && !loadingPromise) await loadCamps();
     },
     onClose: () => clearSearchState({ clearCamps: true }),
@@ -75,37 +61,10 @@ export async function startApp() {
       if (loadingPromise) return;
       monthlyReport = { ...monthlyReport, active: false };
       ui.update({ monthlyReport, error: "", progress: "" });
-    },
-    onRankingRetry: () => refreshRankingConnection({ force: true }),
-    onRankingSync: async () => {
-      if (selection.campIds.length !== 1) return;
-      updateRanking({ syncing: true, message: "正在准备训练营数据…" });
-      try {
-        const result = await syncRankingCamp({
-          campId: selection.campIds[0],
-          roster,
-          overrides,
-          force: true,
-          onProgress: ({ completed, total, label }) => updateRanking({
-            syncing: true,
-            message: total > 0 ? `${label}（${completed}/${total}）` : label
-          })
-        });
-        updateRanking({ ...(await rankingStatus()), syncing: false, message: result.message });
-      } catch (error) {
-        updateRanking({ ...(await rankingStatus()), syncing: false, message: error.message || "同步失败" });
-      }
     }
   });
   ui.mount();
-  ui.update({ roster, issues, meta, catalog, selection, ranking, monthlyReport, summaryIssues: null });
-  updateRanking(await rankingStatus());
-  void refreshRankingConnection();
-  startRankingScheduler({
-    getRoster: () => roster,
-    getOverrides: () => overrides,
-    onState: updateRanking
-  });
+  ui.update({ roster, issues, meta, catalog, selection, monthlyReport, summaryIssues: null });
 
   async function loadMonthlyReport() {
     if (loadingPromise) return loadingPromise;
@@ -158,16 +117,6 @@ export async function startApp() {
       }
     })();
     return loadingPromise;
-  }
-
-  async function refreshRankingConnection(options = {}) {
-    updateRanking({ syncing: true, message: "正在识别 CRM 教师…" });
-    try {
-      updateRanking({ syncing: true, message: "正在连接 CodeDog…" });
-      updateRanking({ ...(await ensureRankingConnection(options)), syncing: false, message: "已自动连接" });
-    } catch (error) {
-      updateRanking({ ...(await rankingStatus()), connected: false, syncing: false, message: error.message || "无法连接 CodeDog，请稍后重试" });
-    }
   }
 
   async function loadCamps() {
@@ -230,7 +179,6 @@ export async function startApp() {
     const campIds = catalog.camps.map((camp) => String(camp.value)).filter((id) => requested.has(id));
     selection = { ...selection, campIds };
     updateSelection();
-    if (campIds.length === 1) void rememberRankingCamp(campIds[0]);
     return loadOptions("classes", campIds);
   }
 

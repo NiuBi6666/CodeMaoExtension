@@ -539,13 +539,6 @@ export function teacherIdFromState(state, resourceEntries = performance.getEntri
   return "";
 }
 
-export async function loadCrmTeacherIdentity() {
-  const state = await getBridge().state();
-  const teacherId = teacherIdFromState(state);
-  if (!teacherId) throw new Error("无法识别当前教师，请确认已登录并刷新 CRM 工作台");
-  return { crmTeacherId: String(teacherId), identifiedAt: new Date().toISOString() };
-}
-
 async function loadCrmContext() {
   const bridge = getBridge();
   const state = await bridge.state();

@@ -33,21 +33,6 @@ import { createXlsxWorkbook } from "../src/xlsx-exporter.js";
 import { loadMonthlyReportHistory, saveMonthlyReportHistory } from "../src/storage.js";
 import { AlertUI } from "../src/ui.js";
 import {
-  buildRankingImportBatches,
-  codeDogApi,
-  codeDogNetworkMessage,
-  ensureRankingConnection,
-  isTransientSyncError,
-  noRankingSyncLessonsMessage,
-  rankingSyncMonthKeys,
-  resolveRankingSyncLessons,
-  retrySync,
-  runSyncStage,
-  selectCodeDogTransport,
-  selectRankingSyncLessons
-} from "../src/ranking-sync.js";
-
-import {
   classifyMonthlyHomeworkRows,
   currentShanghaiMonthKey,
   resolveCurrentMonthLessons,
@@ -63,34 +48,9 @@ function equal(actual, expected, message = "") {
 }
 function ok(value, message = "expected truthy value") { if (!value) throw new Error(message); }
 
-let crmTeacherIdForTest = "";
-window.addEventListener("message", (event) => {
-  const message = event.data;
-  if (event.source !== window || message?.channel !== "crm-learning-alert:v1" || message.direction !== "to-page" || message.type !== "STATE_REQUEST" || !crmTeacherIdForTest) return;
-  window.postMessage({
-    channel: "crm-learning-alert:v1",
-    direction: "from-page",
-    requestId: message.requestId,
-    type: "RESPONSE",
-    ok: true,
-    result: {
-      captures: {
-        campInfo: { url: `https://api-live-class-crm.codemao.cn/live/camp/getCampInfo?internalTeacherId=${crmTeacherIdForTest}` }
-      }
-    }
-  }, location.origin);
-});
-
 function installChromeMock(initial = {}) {
   const values = structuredClone(initial);
   const chromeApi = globalThis.chrome;
-  Object.defineProperty(chromeApi, "runtime", {
-    configurable: true,
-    value: {
-      getManifest: () => ({ version: "1.4.2" }),
-      sendMessage: async () => ({ ok: false, error: "unexpected background request" })
-    }
-  });
   Object.defineProperty(chromeApi, "storage", {
     configurable: true,
     value: {
@@ -113,190 +73,6 @@ test("CRM 教师 ID 优先从已捕获请求中识别", () => {
   equal(teacherIdFromState({ captures: {} }, [
     { name: "https://api-live-class-crm.codemao.cn/live/camp/queryLessonByCampId?internalTeacherId=555" }
   ]), "555");
-});
-
-test("同步识别浏览器网络错误和临时服务错误", () => {
-  ok(isTransientSyncError(new TypeError("Failed to fetch")));
-  ok(isTransientSyncError(new Error("NetworkError when attempting to fetch resource")));
-  ok(isTransientSyncError(new Error("CodeDog 请求失败（503）")));
-  ok(isTransientSyncError(new Error("请求超时")));
-  equal(isTransientSyncError(new Error("CodeDog 请求失败（401）")), false);
-  equal(isTransientSyncError(new Error("选择的营期不存在")), false);
-});
-
-test("CodeDog 探针优先选择内容脚本直连", async () => {
-  const calls = [];
-  const transport = await selectCodeDogTransport({
-    force: true,
-    direct: async (path) => { calls.push(`direct:${path}`); return { ok: true }; },
-    background: async (path) => { calls.push(`background:${path}`); return { ok: true }; }
-  });
-  equal(transport.name, "direct");
-  equal(calls, ["direct:/api/public/rankings/extension/status"]);
-});
-
-test("CodeDog 直连探针失败后回退后台代理", async () => {
-  const calls = [];
-  const transport = await selectCodeDogTransport({
-    force: true,
-    direct: async (path) => { calls.push(`direct:${path}`); throw new TypeError("Failed to fetch"); },
-    background: async (path) => { calls.push(`background:${path}`); return { ok: true }; }
-  });
-  equal(transport.name, "background");
-  equal(calls, [
-    "direct:/api/public/rankings/extension/status",
-    "background:/api/public/rankings/extension/status"
-  ]);
-});
-
-test("CodeDog POST 失败后不跨通道重复发送", async () => {
-  let directPosts = 0;
-  let backgroundCalls = 0;
-  await selectCodeDogTransport({
-    force: true,
-    direct: async (path, options) => {
-      if (options.method === "GET") return { ok: true };
-      directPosts += 1;
-      throw new TypeError("Failed to fetch");
-    },
-    background: async () => { backgroundCalls += 1; return { ok: true }; }
-  });
-  let message = "";
-  try {
-    await codeDogApi("/api/public/rankings/extension/bootstrap", { method: "POST" });
-  } catch (error) {
-    message = error.message;
-  }
-  equal(directPosts, 1);
-  equal(backgroundCalls, 0);
-  equal(message, "无法连接 CodeDog，请检查网络后重试");
-  equal(codeDogNetworkMessage(new TypeError("Failed to fetch")), "无法连接 CodeDog，请检查网络后重试");
-});
-
-test("旧版设备令牌通过 session 恢复且不创建新设备", async () => {
-  crmTeacherIdForTest = "29413";
-  const connectionKey = "crmLearningAlert.rankingConnection";
-  const values = installChromeMock({ [connectionKey]: { token: "legacy-token" } });
-  let bootstrapCalls = 0;
-  await selectCodeDogTransport({
-    force: true,
-    direct: async (path, options = {}) => {
-      if (path.endsWith("/status")) return { ok: true };
-      if (path.endsWith("/session")) {
-        equal(options.headers.Authorization, "Bearer legacy-token");
-        return { deviceId: 1, username: "admin", teacherId: "CD-55E19DCA", crmTeacherId: "29413" };
-      }
-      if (path.endsWith("/bootstrap")) bootstrapCalls += 1;
-      return {};
-    }
-  });
-
-  const status = await ensureRankingConnection();
-
-  equal(bootstrapCalls, 0);
-  equal(status.connected, true);
-  equal(status.deviceId, 1);
-  equal(status.username, "admin");
-  equal(status.teacherId, "CD-55E19DCA");
-  equal(status.crmTeacherId, "29413");
-  equal(values[connectionKey].token, "legacy-token");
-});
-
-test("教师不匹配时仅 bootstrap 一次并切换归属", async () => {
-  crmTeacherIdForTest = "29413";
-  const connectionKey = "crmLearningAlert.rankingConnection";
-  const hashesKey = "crmLearningAlert.rankingHashes";
-  const values = installChromeMock({
-    [connectionKey]: { token: "old-token", crmTeacherId: "10000" },
-    [hashesKey]: { old: "hash" }
-  });
-  let bootstrapCalls = 0;
-  chrome.runtime.sendMessage = async message => {
-    equal(message.path, "/api/public/rankings/extension/bootstrap");
-    bootstrapCalls++;
-    return {ok:true,payload:{token:"new-token",deviceId:9,username:"admin",teacherId:"CD-55E19DCA",crmTeacherId:"29413"}};
-  };
-  await selectCodeDogTransport({
-    force: true,
-    direct: async (path) => {
-      if (path.endsWith("/status")) return { ok: true };
-      if (path.endsWith("/session")) return { deviceId: 8, username: "other", teacherId: "CD-OTHER", crmTeacherId: "10000" };
-      if (path.endsWith("/bootstrap")) {
-        throw new Error("bootstrap must use authenticated background channel");
-      }
-      return {};
-    }
-  });
-
-  const status = await ensureRankingConnection();
-
-  equal(bootstrapCalls, 1);
-  equal(status.crmTeacherId, "29413");
-  equal(values[connectionKey].token, "new-token");
-  equal(values[hashesKey], undefined);
-});
-
-test("同步网络错误按指数间隔重试后成功", async () => {
-  let calls = 0;
-  const delays = [];
-  const retries = [];
-  const result = await retrySync(async () => {
-    calls += 1;
-    if (calls < 3) throw new TypeError("Failed to fetch");
-    return "ok";
-  }, {
-    baseDelayMs: 100,
-    sleep: async (delayMs) => { delays.push(delayMs); },
-    onRetry: ({ nextAttempt }) => retries.push(nextAttempt)
-  });
-  equal(result, "ok");
-  equal(calls, 3);
-  equal(delays, [100, 200]);
-  equal(retries, [2, 3]);
-});
-
-test("同步永久错误不重试并显示失败阶段", async () => {
-  let calls = 0;
-  let message = "";
-  try {
-    await runSyncStage("读取 CRM 班级目录", async () => {
-      calls += 1;
-      throw new Error("选择的营期不存在");
-    }, { sleep: async () => {} });
-  } catch (error) {
-    message = error.message;
-  }
-  equal(calls, 1);
-  equal(message, "读取 CRM 班级目录失败：选择的营期不存在");
-});
-
-test("积分按课节拆分上传批次并保留班级结构", () => {
-  const batches = buildRankingImportBatches({
-    campId: "camp-1",
-    campName: "训练营",
-    classes: [
-      {
-        classId: "class-a",
-        className: "A 班",
-        lessons: [
-          { lessonId: "lesson-1", students: [{ studentId: "1" }] },
-          { lessonId: "lesson-2", students: [{ studentId: "2" }] },
-          { lessonId: "lesson-empty", students: [] }
-        ]
-      },
-      {
-        classId: "class-b",
-        className: "B 班",
-        lessons: [{ lessonId: "lesson-1", students: [{ studentId: "3" }] }]
-      }
-    ]
-  });
-  equal(batches.length, 2);
-  equal(batches[0].campId, "camp-1");
-  equal(batches[0].classes.map((item) => item.classId), ["class-a", "class-b"]);
-  equal(batches[0].classes.map((item) => item.lessons[0].lessonId), ["lesson-1", "lesson-1"]);
-  equal(batches[1].classes.map((item) => item.classId), ["class-a"]);
-  equal(batches[1].classes[0].lessons[0].lessonId, "lesson-2");
 });
 
 test("本月报告历史只保留最近12次", async () => {
@@ -374,87 +150,6 @@ test("本月报告可补齐缺少日期的课节并继续严格筛选当月", as
   equal(result.lessons.map((lesson) => lesson.value), ["known", "resolved"]);
   equal(result.unresolvedCount, 1);
   ok(result.warnings.some((warning) => warning.includes("P3")));
-});
-
-test("积分同步在每月前七天同时覆盖上一个自然月", () => {
-  equal(rankingSyncMonthKeys("2026-08-01T00:00:00+08:00"), ["2026-08", "2026-07"]);
-  equal(rankingSyncMonthKeys("2026-08-07T23:59:59+08:00"), ["2026-08", "2026-07"]);
-  equal(rankingSyncMonthKeys("2026-08-08T00:00:00+08:00"), ["2026-08"]);
-  equal(rankingSyncMonthKeys("2026-01-04T12:00:00+08:00"), ["2026-01", "2025-12"]);
-  equal(rankingSyncMonthKeys("2026-08-07T16:00:00Z"), ["2026-08"]);
-});
-
-test("积分同步只选择目标自然月内且有时间的课节", () => {
-  const lessons = [
-    { value: "july-end", endedAt: "2026-07-31 23:59:59" },
-    { value: "august-start", endedAt: "2026-08-01 00:00:00" },
-    { value: "august-end", endedAt: "2026-08-31 23:59:59" },
-    { value: "september", endedAt: "2026-09-01 00:00:00" },
-    { value: "unknown", endedAt: "" }
-  ];
-  equal(
-    selectRankingSyncLessons(lessons, "2026-08-03T12:00:00+08:00").map((lesson) => lesson.value),
-    ["july-end", "august-start", "august-end"]
-  );
-  equal(
-    selectRankingSyncLessons(lessons, "2026-08-08T12:00:00+08:00").map((lesson) => lesson.value),
-    ["august-start", "august-end"]
-  );
-});
-
-test("积分同步会从课节学情补齐目录缺失的日期后再筛选", async () => {
-  const calls = [];
-  const result = await resolveRankingSyncLessons({
-    lessons: [
-      { value: "known", label: "P1", endedAt: "2026-08-01 10:00:00" },
-      { value: "resolved", label: "P2", endedAt: "" },
-      { value: "old", label: "P3", endedAt: "" }
-    ],
-    campId: "camp-1",
-    classId: "class-1",
-    now: "2026-08-08T12:00:00+08:00",
-    resolveLessonDate: async ({ lessonOption }) => {
-      calls.push(lessonOption.value);
-      return { endedAt: lessonOption.value === "resolved" ? "2026-08-02 10:00:00" : "2026-07-30 10:00:00" };
-    }
-  });
-  equal(calls, ["resolved", "old"]);
-  equal(result.lessons.map((lesson) => [lesson.value, lesson.endedAt]), [
-    ["known", "2026-08-01 10:00:00"],
-    ["resolved", "2026-08-02 10:00:00"]
-  ]);
-  equal(result.unresolvedCount, 0);
-});
-
-test("积分同步月初会保留补齐日期后的本月和上月课节", async () => {
-  const dates = { july: "2026-07-31 10:00:00", august: "2026-08-01 10:00:00", june: "2026-06-30 10:00:00" };
-  const result = await resolveRankingSyncLessons({
-    lessons: Object.keys(dates).map((value) => ({ value, endedAt: "" })),
-    campId: "camp-1",
-    classId: "class-1",
-    now: "2026-08-07T12:00:00+08:00",
-    resolveLessonDate: async ({ lessonOption }) => ({ endedAt: dates[lessonOption.value] })
-  });
-  equal(result.lessons.map((lesson) => lesson.value), ["july", "august"]);
-});
-
-test("积分同步会警告无法补齐日期的课节且不误报营期无课", async () => {
-  const result = await resolveRankingSyncLessons({
-    lessons: [{ value: "resolved", label: "P1" }, { value: "unknown", label: "P2" }],
-    campId: "camp-1",
-    classId: "class-1",
-    now: "2026-08-03T12:00:00+08:00",
-    resolveLessonDate: async ({ lessonOption }) => lessonOption.value === "resolved"
-      ? { endedAt: "2026-08-01 10:00:00" }
-      : { endedAt: "" }
-  });
-  equal(result.lessons.map((lesson) => lesson.value), ["resolved"]);
-  equal(result.unresolvedCount, 1);
-  ok(result.warnings.some((warning) => warning.includes("1 个课节无法识别上课时间")));
-  equal(
-    noRankingSyncLessonsMessage(["2026-08", "2026-07"], 2),
-    "同步月份 2026-08、2026-07 没有确认属于目标月份的课节；另有 2 个课节无法识别上课时间"
-  );
 });
 
 function concatBytes(parts) {
@@ -1071,15 +766,17 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.4.4");
+  equal(manifest.version, "1.4.5");
   equal(manifest.permissions, ["storage"]);
-  equal(manifest.background, { service_worker: "src/background.js", type: "module" });
-  ok(manifest.host_permissions.includes("https://codedog.online/*"));
-  ok(manifest.host_permissions.filter((origin) => origin !== "https://codedog.online/*").every((origin) => origin.includes("codemao.cn")));
+  ok(!("background" in manifest));
+  equal(manifest.host_permissions, [
+    "https://sk-crm.codemao.cn/*",
+    "https://api-live-class-crm.codemao.cn/*"
+  ]);
 });
 
-test("页面和后台脚本语法有效", async () => {
-  for (const path of ["../src/page-bridge.js", "../src/content.js", "../src/background.js"]) {
+test("页面脚本语法有效", async () => {
+  for (const path of ["../src/page-bridge.js", "../src/content.js"]) {
     const source = await fetch(path).then((response) => response.text());
     ok(new Function(source));
   }
