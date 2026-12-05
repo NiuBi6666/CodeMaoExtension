@@ -550,8 +550,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 8px;
-  padding-top: 8px;
+  gap: 10px;
 }
 #crm-learning-alert-root.is-monthly-report .crm-alert-header__title {
   display: flex;
@@ -576,12 +575,12 @@
   min-width: 0;
   display: grid;
   grid-template-columns: 160px minmax(0, 1fr);
-  gap: 8px;
+  gap: 10px;
 }
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-controls :is(input, select) {
   width: 100%;
   min-width: 0;
-  height: 32px;
+  height: 36px;
   margin: 0;
   padding: 0 12px;
   border: 1px solid #d1d5db;
@@ -601,68 +600,105 @@
 #crm-learning-alert-root.is-monthly-report .crm-alert-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 8px;
+  gap: 12px;
+  margin-top: 14px;
   border: 0;
   background: transparent;
 }
 #crm-learning-alert-root.is-monthly-report .crm-alert-summary__item {
-  min-height: 38px;
-  padding: 4px 9px;
+  min-height: 56px;
+  padding: 12px 18px;
   flex-direction: row;
   justify-content: space-between;
   gap: 6px;
   text-align: left;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e5e7eb;
   border-radius: 8px;
   background: #fff;
 }
-#crm-learning-alert-root.is-monthly-report .crm-alert-summary__item span { font-size: 12px; line-height: 15px; }
-#crm-learning-alert-root.is-monthly-report .crm-alert-summary__item strong { font-size: 18px; line-height: 24px; white-space: nowrap; }
+#crm-learning-alert-root.is-monthly-report .crm-alert-summary__item span { color: #6b7280; font-size: 13px; line-height: 18px; }
+#crm-learning-alert-root.is-monthly-report .crm-alert-summary__item strong { font-size: 22px; font-weight: 700; line-height: 28px; white-space: nowrap; }
 #crm-learning-alert-root.is-monthly-report [data-monthly-metric="students"] strong { color: #0f766e; }
 #crm-learning-alert-root.is-monthly-report [data-monthly-metric="unsubmitted"] strong { color: #ef4444; }
 #crm-learning-alert-root.is-monthly-report [data-monthly-metric="unpassed"] strong { color: #d97706; }
 #crm-learning-alert-root.is-monthly-report [data-monthly-metric="scanned"] strong { color: #475569; }
 
+#crm-learning-alert-root.is-monthly-report .crm-alert-student-table-wrap {
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table { table-layout: fixed; }
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table .crm-alert-student-column { width: 18%; }
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table :is(th, td) {
-  padding-block: 4px;
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
 }
-#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table th { position: sticky; top: 0; }
-#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table tbody tr:hover { background: #f8fafc; }
+#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table th {
+  position: sticky;
+  top: 0;
+  padding: 12px 16px;
+  border-bottom: 1px solid #f0f0f0;
+  background: #fafafa;
+  color: #374151;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 19px;
+}
+#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table td {
+  padding: 14px 16px;
+  background-color: #fff;
+  transition: background-color 0.15s ease;
+}
+#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table tbody tr:not(:last-child) td {
+  border-bottom: 1px solid #f0f0f0;
+}
+#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table tbody tr:hover td { background-color: #eff6ff; }
+#crm-learning-alert-root.is-monthly-report .crm-alert-student-info > strong {
+  color: #111827;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+#crm-learning-alert-root.is-monthly-report .crm-alert-student-id {
+  margin-top: 4px;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 15px;
+}
+#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table .crm-alert-cell-empty {
+  color: #d1d5db;
+  font-size: 14px;
+}
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-lesson-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 1px 7px;
+  gap: 2px 8px;
 }
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-lesson-heading > strong {
-  color: #1e293b;
-  font-size: 13px;
-  font-weight: 700;
+  color: #1f2937;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
 }
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-lesson-heading > time {
-  color: #64748b;
-  font-size: 11px;
+  color: #9ca3af;
+  font-size: 12px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
-#crm-learning-alert-root.is-monthly-report .crm-alert-lesson-issue + .crm-alert-lesson-issue { margin-top: 4px; padding-top: 4px; }
-#crm-learning-alert-root.is-monthly-report .crm-alert-student-id { margin-top: 0; }
+#crm-learning-alert-root.is-monthly-report .crm-alert-lesson-issue + .crm-alert-lesson-issue { border-top-color: #f0f0f0; }
 #crm-learning-alert-root.is-monthly-report .crm-alert-lesson-badges {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 6px;
-  margin-top: 2px;
+  margin-top: 6px;
 }
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-work-type {
-  color: #475569;
+  color: #6b7280;
   font-size: 12px;
-  line-height: 16px;
+  line-height: 15px;
 }
 #crm-learning-alert-root.is-monthly-report .crm-alert-lesson-badge {
   padding: 1px 6px;
@@ -680,20 +716,35 @@
   flex-wrap: wrap;
   gap: 2px 4px;
   color: #475569;
-  font: 12px/16px ui-monospace, SFMono-Regular, Consolas, monospace;
+  font: 700 13px/15px ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-progress > span { white-space: nowrap; }
-#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-progress .is-zero { color: #b91c1c; font-weight: 700; }
-#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-progress .is-partial { color: #b45309; }
+#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-progress .is-zero { color: #ef4444; }
+#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-progress .is-partial { color: #f59e0b; }
 
-#crm-learning-alert-root.is-monthly-report .crm-alert-segments { flex-wrap: wrap; gap: 4px 8px; padding: 4px 0; }
+#crm-learning-alert-root.is-monthly-report .crm-alert-body > :is(.crm-alert-summary, .crm-alert-filters, .crm-alert-segments) {
+  margin-bottom: 14px;
+}
+#crm-learning-alert-root.is-monthly-report .crm-alert-segments { flex-wrap: wrap; gap: 10px; padding: 0; }
+#crm-learning-alert-root.is-monthly-report :is(.crm-alert-header__actions, .crm-alert-filter-actions, .crm-alert-segment-buttons, .crm-alert-result-actions) {
+  gap: 10px;
+}
+#crm-learning-alert-root.is-monthly-report .crm-alert-segment-buttons { padding: 0; }
+#crm-learning-alert-root.is-monthly-report :is(.crm-alert-header, .crm-alert-filters, .crm-alert-segments) button {
+  height: 36px;
+  border-radius: 6px;
+}
+#crm-learning-alert-root.is-monthly-report .crm-alert-segment-buttons button {
+  border-right: 1px solid #d9d9d9;
+}
+#crm-learning-alert-root.is-monthly-report .crm-alert-segment-buttons button.is-active { border-right-color: var(--crm-alert-blue); }
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-result-tools {
   min-height: 0;
   padding: 0;
   margin-inline-start: auto;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: 10px;
 }
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-result-tools:empty { display: none; }
 #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-result-count { color: #64748b; font-size: 12px; }
@@ -733,7 +784,6 @@
   .crm-alert-student-table { min-width: 690px; }
   .crm-alert-monthly-table { min-width: 560px; }
   #crm-learning-alert-root.is-monthly-report .crm-alert-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #crm-learning-alert-root.is-monthly-report .crm-alert-summary__item { min-height: 36px; }
   #crm-learning-alert-root.is-monthly-report .crm-alert-header { padding-inline: 12px; gap: 6px; }
 }
 
@@ -745,4 +795,5 @@
 @media (prefers-reduced-motion: reduce) {
   .crm-alert-drawer { transition: none; }
   .crm-alert-spinner { animation: none; }
+  #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-table td { transition: none; }
 }

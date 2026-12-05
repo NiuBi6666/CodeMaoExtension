@@ -871,17 +871,27 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   ok(badges.some((label) => label.includes("客观题")));
   ok(row.cells[2].textContent.includes("0/2"));
   equal([...table.querySelectorAll("th")].map((cell) => cell.textContent), ["学生信息", "课中作业", "课后作业"]);
-  equal(getComputedStyle(header).position, "sticky");
-  equal(getComputedStyle(header).textAlign, "left");
-  equal(getComputedStyle(row.cells[0]).verticalAlign, "top");
+  const headerStyle = getComputedStyle(header);
+  equal([headerStyle.position, headerStyle.top], ["sticky", "0px"]);
+  equal([headerStyle.paddingTop, headerStyle.paddingLeft, headerStyle.backgroundColor], ["12px", "16px", "rgb(250, 250, 250)"]);
+  equal([headerStyle.fontSize, headerStyle.fontWeight, headerStyle.color], ["13px", "600", "rgb(55, 65, 81)"]);
+  equal(headerStyle.borderBottomColor, "rgb(240, 240, 240)");
+  equal(Math.round(header.getBoundingClientRect().height), 44);
+  const nameStyle = getComputedStyle(row.cells[0].querySelector("strong"));
+  equal([nameStyle.fontSize, nameStyle.fontWeight, nameStyle.color, nameStyle.lineHeight], ["14px", "500", "rgb(17, 24, 39)", "20px"]);
+  const idStyle = getComputedStyle(row.cells[0].querySelector(".crm-alert-student-id"));
+  equal([idStyle.fontSize, idStyle.color, idStyle.marginTop], ["12px", "rgb(107, 114, 128)", "4px"]);
   const columnShares = [...table.tHead.rows[0].cells].map((cell) => (
     Math.round(cell.getBoundingClientRect().width / table.getBoundingClientRect().width * 100)
   ));
   equal(columnShares, [18, 41, 41]);
-  ok(Number.parseFloat(getComputedStyle(row.cells[0]).paddingTop) <= 5);
+  const cellStyle = getComputedStyle(row.cells[0]);
+  equal([cellStyle.paddingTop, cellStyle.paddingRight, cellStyle.paddingBottom, cellStyle.paddingLeft], ["14px", "16px", "14px", "16px"]);
   equal(getComputedStyle(table).tableLayout, "fixed");
 
   const region = table.closest(".crm-alert-student-table-wrap");
+  const regionStyle = getComputedStyle(region);
+  equal([regionStyle.borderTopWidth, regionStyle.borderTopColor, regionStyle.borderRadius], ["1px", "rgb(229, 231, 235)", "8px"]);
   const compact = matchMedia("(max-width: 720px)").matches;
   const scrollport = compact ? region : table.closest(".crm-alert-body");
   if (!compact) equal(region.scrollWidth, region.clientWidth);
@@ -893,6 +903,7 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   const history = ui.root.querySelector("[data-monthly-history]");
   const query = ui.root.querySelector(".crm-alert-monthly-controls input");
   equal(getComputedStyle(history.parentElement).display, "grid");
+  equal(getComputedStyle(history.parentElement).gap, "10px");
   const narrowFilters = matchMedia("(max-width: 420px)").matches;
   equal(history.getBoundingClientRect().top, query.getBoundingClientRect().top);
   equal(Math.round(history.getBoundingClientRect().width), narrowFilters ? 112 : 160);
@@ -901,19 +912,19 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   const hostStyle = document.createElement("style");
   hostStyle.textContent = `
     .crm-alert-monthly-controls input, .crm-alert-monthly-controls select { height: 22px; border-radius: 0; }
-    .crm-alert-monthly-table th, .crm-alert-monthly-table td { text-align: center; vertical-align: middle; }
+    .crm-alert-monthly-table th, .crm-alert-monthly-table td { text-align: center; vertical-align: top; }
   `;
   document.head.append(hostStyle);
   try {
     for (const control of [history, query]) {
       const style = getComputedStyle(control);
-      equal([style.height, style.borderRadius, style.borderLeftColor], ["32px", "6px", "rgb(209, 213, 219)"]);
+      equal([style.height, style.borderRadius, style.borderLeftColor], ["36px", "6px", "rgb(209, 213, 219)"]);
     }
     query.focus({ preventScroll: true });
     equal(getComputedStyle(query).borderLeftColor, "rgb(22, 119, 255)");
     query.blur();
     for (const cell of [...table.tHead.rows[0].cells, ...row.cells]) {
-      equal([getComputedStyle(cell).textAlign, getComputedStyle(cell).verticalAlign], ["left", "top"]);
+      equal([getComputedStyle(cell).textAlign, getComputedStyle(cell).verticalAlign], ["left", "middle"]);
     }
   } finally {
     hostStyle.remove();
@@ -923,20 +934,30 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   ok(title.textContent.includes("2026年12月未完成作业"));
   ok(title.textContent.includes("全部在读营期与班级 · 已排除课后拓展"));
   const summary = ui.root.querySelector(".crm-alert-summary");
+  for (const section of [summary, ui.root.querySelector(".crm-alert-filters"), ui.root.querySelector(".crm-alert-segments")]) {
+    equal(getComputedStyle(section).marginBottom, "14px");
+  }
   const metrics = [...summary.querySelectorAll("[data-monthly-metric]")];
   equal(metrics.map((metric) => getComputedStyle(metric.querySelector("strong")).color), [
     "rgb(15, 118, 110)", "rgb(239, 68, 68)", "rgb(217, 119, 6)", "rgb(71, 85, 105)"
   ]);
   for (const metric of metrics) {
     const style = getComputedStyle(metric);
-    equal([style.borderLeftColor, style.backgroundColor], ["rgb(226, 232, 240)", "rgb(255, 255, 255)"]);
-    ok(Number.parseFloat(style.borderRadius) > 0);
-    ok(metric.getBoundingClientRect().height <= 45);
+    equal([style.borderLeftColor, style.backgroundColor, style.borderRadius], ["rgb(229, 231, 235)", "rgb(255, 255, 255)", "8px"]);
+    equal([style.minHeight, style.paddingTop, style.paddingLeft], ["56px", "12px", "18px"]);
+    const label = getComputedStyle(metric.querySelector("span"));
+    equal([label.fontSize, label.color], ["13px", "rgb(107, 114, 128)"]);
+    const number = getComputedStyle(metric.querySelector("strong"));
+    equal([number.fontSize, number.fontWeight], ["22px", "700"]);
     equal(style.flexDirection, "row");
   }
   const modeButton = ui.root.querySelector('.crm-alert-header [data-action="monthly-report"]');
   equal(modeButton.getAttribute("aria-pressed"), "true");
   equal(getComputedStyle(modeButton).backgroundColor, "rgb(239, 246, 255)");
+  for (const button of ui.root.querySelectorAll(".crm-alert-header button, .crm-alert-filters button, .crm-alert-segments button")) {
+    const style = getComputedStyle(button);
+    equal([style.height, style.borderRadius], ["36px", "6px"]);
+  }
   for (const action of ["copy-ids", "export-excel"]) {
     const button = ui.root.querySelector(`[data-${action}]`);
     equal(getComputedStyle(button).justifyContent, "center");
@@ -944,20 +965,28 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   }
 
   const lessonHeading = row.cells[2].querySelector(".crm-alert-monthly-lesson-heading");
-  equal(getComputedStyle(lessonHeading.querySelector("time")).color, "rgb(100, 116, 139)");
+  const lessonNameStyle = getComputedStyle(lessonHeading.querySelector("strong"));
+  equal([lessonNameStyle.fontSize, lessonNameStyle.fontWeight, lessonNameStyle.color], ["14px", "500", "rgb(31, 41, 55)"]);
+  const lessonDateStyle = getComputedStyle(lessonHeading.querySelector("time"));
+  equal([lessonDateStyle.fontSize, lessonDateStyle.color, getComputedStyle(lessonHeading).columnGap], ["12px", "rgb(156, 163, 175)", "8px"]);
   const workType = row.cells[2].querySelector(".crm-alert-monthly-work-type");
   equal(workType.textContent, "OJ");
+  const workTypeStyle = getComputedStyle(workType);
+  equal([workTypeStyle.fontSize, workTypeStyle.color], ["12px", "rgb(107, 114, 128)"]);
+  equal(getComputedStyle(workType.parentElement).marginTop, "6px");
   equal(table.querySelector(".crm-alert-monthly-status--unsubmitted"), null);
   const progress = row.cells[2].querySelector(".crm-alert-monthly-progress");
   equal(progress.textContent.trim(), "0/2");
   const zeroProgress = progress.querySelector("span");
   ok(zeroProgress.classList.contains("is-zero"));
-  ok(Number.parseFloat(getComputedStyle(zeroProgress).fontWeight) >= 600);
+  const zeroStyle = getComputedStyle(zeroProgress);
+  equal([zeroStyle.fontSize, zeroStyle.fontWeight], ["13px", "700"]);
+  ok(zeroStyle.fontFamily.includes("monospace"));
   const partialProgress = row.cells[1].querySelector(".crm-alert-monthly-progress");
   equal([...partialProgress.children].map((part) => part.textContent).join(" "), "完成 2/3 · 通过 1/3");
   equal(partialProgress.querySelectorAll(".is-partial").length, 2);
-  equal(getComputedStyle(partialProgress.querySelector(".is-partial")).color, "rgb(180, 83, 9)");
-  equal(getComputedStyle(zeroProgress).color, "rgb(185, 28, 28)");
+  equal(getComputedStyle(partialProgress.querySelector(".is-partial")).color, "rgb(245, 158, 11)");
+  equal(zeroStyle.color, "rgb(239, 68, 68)");
 
   history.value = "0";
   if (horizontalOffset > 0) region.scrollLeft = horizontalOffset;
@@ -971,6 +1000,12 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   const differingProgress = ui.root.querySelector(".crm-alert-monthly-progress");
   equal([...differingProgress.children].map((part) => part.textContent).join(" "), "完成 1/1 · 通过 0/1");
   equal(ui.root.querySelectorAll(".crm-alert-monthly-table tbody tr").length, 2);
+  const singleLessonRow = differingProgress.closest("tr");
+  const singleLessonHeight = singleLessonRow.getBoundingClientRect().height;
+  ok(singleLessonHeight >= 64 && singleLessonHeight <= 72, `单课节行高 ${singleLessonHeight}px`);
+  const emptyCellStyle = getComputedStyle(singleLessonRow.querySelector(".crm-alert-cell-empty"));
+  equal([emptyCellStyle.color, emptyCellStyle.fontSize], ["rgb(209, 213, 219)", "14px"]);
+  equal(getComputedStyle(singleLessonRow.cells[0]).borderBottomColor, "rgb(240, 240, 240)");
   ok(!ui.root.querySelector(".crm-alert-monthly-table tbody").textContent.includes("P2-综合练习"));
   ui.root.querySelector('[data-monthly-filter="all"]').click();
   const allRows = [...ui.root.querySelectorAll(".crm-alert-monthly-table tbody tr")];
@@ -1075,7 +1110,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.5.2");
+  equal(manifest.version, "1.5.3");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [
