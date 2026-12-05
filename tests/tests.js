@@ -642,7 +642,7 @@ test("作业明细按学生合并并按课节倒序列出未完成课程", () =>
   equal(grouped[0].other.map((issue) => issue.lessonName), ["P70-递归算法（一）"]);
 });
 
-test("作业明细表将同一学生的多节课渲染在同一行", () => {
+test("作业明细表合并学生信息并分层展示同一学生的多节课", () => {
   const ui = new AlertUI({});
   ui.mount();
   try {
@@ -659,8 +659,10 @@ test("作业明细表将同一学生的多节课渲染在同一行", () => {
           id: "c:p71:100:a",
           studentId: "100",
           studentName: "小明",
+          campId: "c",
+          currentClassId: "a",
           lessonName: "P71-递归算法（二）",
-          issueTypes: ["homework"],
+          issueTypes: ["homework", "absence"],
           incompleteHomework: [{ type: "OJ题", submitted: 2, passed: 1, total: 3 }]
         },
         {
@@ -669,16 +671,49 @@ test("作业明细表将同一学生的多节课渲染在同一行", () => {
           studentName: "小明",
           lessonName: "P72-综合练习（一）",
           issueTypes: ["inclass"],
-          incompleteInClassHomework: [{ type: "客观题", submitted: 1, passed: 1, total: 2 }]
+          incompleteInClassHomework: [
+            { type: "客观题", submitted: 1, passed: 1, total: 2 },
+            { type: "OJ题", submitted: 0, passed: 0, total: 3 }
+          ]
         }
       ]
     });
-    const rows = ui.root.querySelectorAll(".crm-alert-student-table tbody tr");
+    ui.open();
+    const table = ui.root.querySelector(".crm-alert-student-table");
+    const rows = table.querySelectorAll("tbody tr");
     equal(rows.length, 1);
     const cells = rows[0].querySelectorAll("td");
-    equal(cells.length, 6);
-    ok(cells[2].textContent.includes("P72-综合练习（一）"));
-    ok(cells[3].textContent.includes("P71-递归算法（二）"));
+    equal(cells.length, 5);
+    equal(cells[0].querySelector("strong").textContent, "小明");
+    equal(cells[0].querySelector("small").textContent, "100");
+    equal(cells[1].querySelector("strong").textContent, "P72-综合练习（一）");
+    equal([...cells[1].querySelectorAll(".crm-alert-lesson-badge")].map((badge) => badge.textContent), ["客观题 1/2", "OJ 0/3"]);
+    equal(cells[2].querySelector("strong").textContent, "P71-递归算法（二）");
+    equal(cells[2].querySelector("small").textContent, "测试营期 / 测试班");
+    equal(cells[2].querySelector(".crm-alert-lesson-badge").textContent, "OJ 1/3 · 完成 2/3");
+    equal(cells[3].querySelector(".crm-alert-cell-empty").textContent, "--");
+    equal(cells[4].querySelector(".crm-alert-lesson-badge--absence").textContent, "旷课");
+
+    const header = table.querySelector("th");
+    const region = table.closest(".crm-alert-student-table-wrap");
+    const compact = matchMedia("(max-width: 720px)").matches;
+    const scrollport = compact ? region : table.closest(".crm-alert-body");
+    equal(header.textContent, "学生信息");
+    equal(getComputedStyle(header).position, "sticky");
+    equal(getComputedStyle(header).textAlign, "left");
+    equal(getComputedStyle(cells[0]).verticalAlign, "top");
+    equal(Math.round(header.getBoundingClientRect().width), 132);
+    equal(region.scrollWidth > region.clientWidth, compact && region.clientWidth < 690);
+    for (let index = 0; index < 24; index += 1) table.tBodies[0].append(rows[0].cloneNode(true));
+    scrollport.scrollTop = header.getBoundingClientRect().top - scrollport.getBoundingClientRect().top + 60;
+    ok(Math.abs(header.getBoundingClientRect().top - scrollport.getBoundingClientRect().top) <= 2, "表头应固定在实际滚动区域顶部");
+    const filters = ui.root.querySelector(".crm-alert-filter-grid");
+    equal(getComputedStyle(filters).gridTemplateColumns.split(" ").length, compact ? 2 : 4);
+    if (compact && region.scrollWidth > region.clientWidth) {
+      region.scrollLeft = 60;
+      ui.renderActiveResults();
+      equal(ui.root.querySelector(".crm-alert-student-table-wrap").scrollLeft, 60);
+    }
   } finally {
     ui.triggerAnchorObserver?.disconnect();
     ui.root.remove();
@@ -844,7 +879,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.4.6");
+  equal(manifest.version, "1.4.7");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [

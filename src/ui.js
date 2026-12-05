@@ -34,6 +34,13 @@ const HOMEWORK_GROUPS = {
   extension: { items: "extensions", incomplete: "incompleteExtensions" }
 };
 
+const ATTENDANCE_ISSUES = [
+  ["absence", "旷课"],
+  ["transfer", "已调课"],
+  ["mismatch", "调课待确认"]
+];
+const EMPTY_TABLE_CELL = '<span class="crm-alert-cell-empty">--</span>';
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -56,16 +63,22 @@ function formatDate(value) {
   }).format(date);
 }
 
-function taskDetailLines(items = []) {
+function taskProgress(items = []) {
   return (items || [])
     .filter((item) => Number(item.total || 0) > 0)
     .map((item) => {
       const passed = Number(item.passed ?? item.submitted ?? 0);
       const submitted = Number(item.submitted ?? passed);
       const total = Number(item.total || 0);
-      const completion = submitted === passed ? "" : ` · 完成 ${submitted}/${total}`;
-      return `${item.type}：通过 ${passed}/${total}${completion}`;
+      return { type: item.type, passed, submitted, total };
     });
+}
+
+function taskDetailLines(items) {
+  return taskProgress(items).map(({ type, passed, submitted, total }) => {
+    const completion = submitted === passed ? "" : ` · 完成 ${submitted}/${total}`;
+    return `${type}：通过 ${passed}/${total}${completion}`;
+  });
 }
 
 function exportTimestamp(date = new Date()) {
@@ -542,7 +555,7 @@ export class AlertUI {
     const uniqueStudents = new Set(rows.map((row) => row.studentId).filter(Boolean));
 
     this.root.querySelector(".crm-alert-summary").innerHTML = `
-      <div class="crm-alert-summary__item crm-alert-summary__item--absence"><span>涉及学员</span><strong>${uniqueStudents.size}</strong></div>
+      <div class="crm-alert-summary__item crm-alert-summary__item--transfer"><span>涉及学员</span><strong>${uniqueStudents.size}</strong></div>
       <div class="crm-alert-summary__item crm-alert-summary__item--homework"><span>未提交明细</span><strong>${meta.unsubmittedCount || 0}</strong></div>
       <div class="crm-alert-summary__item crm-alert-summary__item--extension"><span>已提交未通过</span><strong>${meta.unpassedCount || 0}</strong></div>
       <div class="crm-alert-summary__item crm-alert-summary__item--transfer"><span>已查班级 / 课节</span><strong>${meta.classCount || 0} / ${meta.lessonCount || 0}</strong></div>`;
@@ -583,10 +596,7 @@ export class AlertUI {
       target.innerHTML = `
         <div class="crm-alert-result-heading">
           <div class="crm-alert-result-title"><strong>本月作业明细</strong><span>${visible.length} 条 · ${ids.length} 名学员</span></div>
-          <div class="crm-alert-result-actions">
-            <button type="button" data-copy-ids>${escapeHtml(this.copyFeedback || `复制去重 ID（${ids.length}）`)}</button>
-            <button type="button" data-export-excel>${escapeHtml(this.exportFeedback || "导出 Excel")}</button>
-          </div>
+          ${this.renderResultActions(`复制去重 ID（${ids.length}）`)}
         </div>
         <div class="crm-alert-table-wrap">
           <table class="crm-alert-table crm-alert-monthly-table">
@@ -624,8 +634,15 @@ export class AlertUI {
   }
 
   renderActiveResults() {
-    if (this.state.monthlyReport?.active) this.renderMonthlyReport();
-    else this.renderResults();
+    if (this.state.monthlyReport?.active) {
+      this.renderMonthlyReport();
+      return;
+    }
+    const { scrollLeft = 0, scrollTop = 0 } = this.root?.querySelector(".crm-alert-student-table-wrap") || {};
+    this.renderResults();
+    if (scrollLeft || scrollTop) {
+      this.root.querySelector(".crm-alert-student-table-wrap")?.scrollTo(scrollLeft, scrollTop);
+    }
   }
 
   renderStatus() {
@@ -766,27 +783,34 @@ export class AlertUI {
     target.innerHTML = `
       <div class="crm-alert-result-heading">
         <div class="crm-alert-result-title"><strong>作业明细</strong><span>${students.length} 名学生 · ${visible.length} 条异常记录</span></div>
-        <div class="crm-alert-result-actions">
-          <button type="button" data-copy-ids>${escapeHtml(this.copyFeedback || `复制当前结果 ID（${uniqueStudentIds(visible).length}）`)}</button>
-          <button type="button" data-export-excel>${escapeHtml(this.exportFeedback || "导出 Excel")}</button>
-        </div>
+        ${this.renderResultActions(`复制当前结果 ID（${uniqueStudentIds(visible).length}）`)}
       </div>
-      <div class="crm-alert-table-wrap">
+      <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="作业明细表" tabindex="0">
         <table class="crm-alert-table crm-alert-student-table">
-          <thead><tr><th>学生 ID</th><th>学生名字</th><th>课中作业未完成课节</th><th>课后作业未完成课节</th><th>课后拓展未完成课节</th><th>旷课 / 调课课节</th></tr></thead>
+          <colgroup><col class="crm-alert-student-column"><col span="4"></colgroup>
+          <thead><tr><th scope="col">学生信息</th><th scope="col">课中作业未完成课节</th><th scope="col">课后作业未完成课节</th><th scope="col">课后拓展未完成课节</th><th scope="col">旷课 / 调课课节</th></tr></thead>
           <tbody>${students.map((student) => this.renderStudentRow(student)).join("")}</tbody>
         </table>
       </div>`;
   }
 
+  renderResultActions(copyLabel) {
+    return `<div class="crm-alert-result-actions">
+      <button type="button" data-copy-ids><i class="crm-alert-action-icon crm-alert-action-icon--copy" aria-hidden="true"></i>${escapeHtml(this.copyFeedback || copyLabel)}</button>
+      <button type="button" data-export-excel><i class="crm-alert-action-icon crm-alert-action-icon--export" aria-hidden="true"></i>${escapeHtml(this.exportFeedback || "导出 Excel")}</button>
+    </div>`;
+  }
+
   renderStudentRow(student) {
     return `<tr>
-      <td><strong>${escapeHtml(student.studentId || "--")}</strong></td>
-      <td><strong>${escapeHtml(student.studentName || "未命名学员")}</strong></td>
-      <td>${this.renderHomeworkLessons(student.inclass, "inclass") || "--"}</td>
-      <td>${this.renderHomeworkLessons(student.homework, "homework") || "--"}</td>
-      <td>${this.renderHomeworkLessons(student.extension, "extension") || "--"}</td>
-      <td>${this.renderOtherLessons(student.other) || "--"}</td>
+      <td class="crm-alert-student-info">
+        <strong>${escapeHtml(student.studentName || "未命名学员")}</strong>
+        ${student.studentId ? `<small class="crm-alert-student-id">${escapeHtml(student.studentId)}</small>` : EMPTY_TABLE_CELL}
+      </td>
+      <td>${this.renderHomeworkLessons(student.inclass, "inclass") || EMPTY_TABLE_CELL}</td>
+      <td>${this.renderHomeworkLessons(student.homework, "homework") || EMPTY_TABLE_CELL}</td>
+      <td>${this.renderHomeworkLessons(student.extension, "extension") || EMPTY_TABLE_CELL}</td>
+      <td>${this.renderOtherLessons(student.other) || EMPTY_TABLE_CELL}</td>
     </tr>`;
   }
 
@@ -803,35 +827,33 @@ export class AlertUI {
   }
 
   renderHomeworkLessons(issues, category) {
-    if (!issues.length) return "";
-    const blocks = issues.map((issue) => {
-      const details = taskDetailLines(this.issueTaskItems(issue, category));
-      const location = this.issueLocationLabel(issue);
-      return `<div class="crm-alert-lesson-issue">
-        <strong>${escapeHtml(issue.lessonName || "未命名课节")}</strong>
-        ${location ? `<small>${escapeHtml(location)}</small>` : ""}
-        ${details.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}
-      </div>`;
+    return issues.map((issue) => {
+      const badges = taskProgress(this.issueTaskItems(issue, category)).map(({ type, passed, submitted, total }) => {
+        const label = String(type || "作业").replace(/^OJ题$/i, "OJ");
+        const completion = submitted === passed ? "" : ` · 完成 ${submitted}/${total}`;
+        return `<span class="crm-alert-lesson-badge crm-alert-lesson-badge--progress" title="${escapeHtml(`${type || "作业"}：通过 ${passed}/${total}${completion}`)}">${escapeHtml(label)} ${passed}/${total}${completion}</span>`;
+      });
+      return this.renderLessonIssue(issue, badges);
     }).join("");
-    return `<div class="crm-alert-lesson-list crm-alert-lesson-list--${escapeHtml(category)}">${blocks}</div>`;
   }
 
   renderOtherLessons(issues) {
-    if (!issues.length) return "";
-    const blocks = issues.map((issue) => {
-      const types = issue.issueTypes || [];
-      const labels = [];
-      if (types.includes("absence")) labels.push("旷课");
-      if (types.includes("transfer")) labels.push("已调课");
-      if (types.includes("mismatch")) labels.push("调课待确认");
-      const location = this.issueLocationLabel(issue);
-      return `<div class="crm-alert-lesson-issue">
-        <strong>${escapeHtml(issue.lessonName || "未命名课节")}</strong>
-        ${location ? `<small>${escapeHtml(location)}</small>` : ""}
-        <span>${escapeHtml(labels.join("、") || "其他异常")}</span>
-      </div>`;
+    return issues.map((issue) => {
+      const badges = ATTENDANCE_ISSUES
+        .filter(([type]) => issue.issueTypes?.includes(type))
+        .map(([type, label]) => `<span class="crm-alert-lesson-badge crm-alert-lesson-badge--${type}">${label}</span>`);
+      return this.renderLessonIssue(issue, badges);
     }).join("");
-    return `<div class="crm-alert-lesson-list crm-alert-lesson-list--other">${blocks}</div>`;
+  }
+
+  renderLessonIssue(issue, badges) {
+    const { camp, className } = this.issueLocation(issue);
+    const location = [camp, className].filter(Boolean).join(" / ");
+    return `<div class="crm-alert-lesson-issue">
+      <strong>${escapeHtml(issue.lessonName || "未命名课节")}</strong>
+      ${location ? `<small>${escapeHtml(location)}</small>` : ""}
+      ${badges.length ? `<div class="crm-alert-lesson-badges">${badges.join("")}</div>` : ""}
+    </div>`;
   }
 
   visibleIssues() {
@@ -853,11 +875,7 @@ export class AlertUI {
   exportOtherLessons(issues) {
     if (!issues.length) return "--";
     return issues.map((issue) => {
-      const types = issue.issueTypes || [];
-      const labels = [];
-      if (types.includes("absence")) labels.push("旷课");
-      if (types.includes("transfer")) labels.push("已调课");
-      if (types.includes("mismatch")) labels.push("调课待确认");
+      const labels = ATTENDANCE_ISSUES.filter(([type]) => issue.issueTypes?.includes(type)).map(([, label]) => label);
       return [issue.lessonName || "未命名课节", this.issueLocationLabel(issue), labels.join("、")].filter(Boolean).join("\n");
     }).join("\n\n");
   }
