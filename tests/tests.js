@@ -1043,7 +1043,6 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
       ]
     }
   });
-  ok(ui.root.textContent.includes("2026年12月未完成作业"));
   ok(ui.root.textContent.includes("测试学员"));
   equal(ui.visibleMonthlyRows().map((row) => row.studentId), ["1001", "1001", "1001"]);
   const monthlyFilters = ui.root.querySelector(".crm-alert-filters");
@@ -1122,9 +1121,8 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
     hostStyle.remove();
   }
 
-  const title = ui.root.querySelector(".crm-alert-header .crm-alert-monthly-caption");
-  ok(title.textContent.includes("2026年12月未完成作业"));
-  ok(title.textContent.includes("全部在读营期与班级 · 已排除课后拓展"));
+  equal(ui.root.querySelector(".crm-alert-header__title").textContent.trim(), "作业统计");
+  equal(ui.root.querySelector(".crm-alert-monthly-caption"), null);
   const summary = ui.root.querySelector(".crm-alert-summary");
   for (const section of [summary, ui.root.querySelector(".crm-alert-segments")]) {
     equal(getComputedStyle(section).marginBottom, "14px");
@@ -1420,7 +1418,7 @@ test("课堂月报复用已有 CRM 标签页，跳过未就绪的工作台", asy
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.6.4");
+  equal(manifest.version, "1.6.5");
   equal(manifest.permissions, ["storage", "scripting"]);
   equal(manifest.background, { service_worker: "src/classroom-relay.js", type: "module" });
   equal(manifest.content_scripts.find((script) => script.js.includes("src/classroom-content.js")).matches,

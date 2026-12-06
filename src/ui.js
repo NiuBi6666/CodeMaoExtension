@@ -267,7 +267,7 @@ export class AlertUI {
         <header class="crm-alert-header">
           <div class="crm-alert-header__title">
             <h2>${title}</h2>
-            <span class="crm-alert-monthly-caption" hidden></span>
+            ${this.classroomMode ? '<span class="crm-alert-monthly-caption"></span>' : ""}
           </div>
           <div class="crm-alert-header__actions">
             ${this.classroomMode ? "" : '<button type="button" data-action="monthly-report">本月未交作业</button>'}
@@ -584,7 +584,6 @@ export class AlertUI {
     this.root.classList.toggle("is-monthly-report", monthlyActive);
     const monthlyButton = this.root.querySelector('.crm-alert-header [data-action="monthly-report"]');
     if (monthlyButton) monthlyButton.textContent = monthlyActive ? "返回常规查询" : "本月未交作业";
-    this.root.querySelector(".crm-alert-monthly-caption").hidden = !monthlyActive;
     this.renderStatus();
     if (monthlyActive) {
       this.renderMonthlyReport();
@@ -605,11 +604,12 @@ export class AlertUI {
     const rows = this.monthlyReportRows();
     const meta = report.meta || {};
     const uniqueStudents = new Set(rows.map((row) => row.studentId).filter(Boolean));
-    const month = meta.monthLabel || "本月";
-    const extensionScope = report.includeExtension ? "含课后拓展" : "已排除课后拓展";
-    this.root.querySelector(".crm-alert-monthly-caption").textContent = this.classroomMode
-      ? `${month} · ${report.classCode || "当前班级"} · ${extensionScope}`
-      : `${month}未完成作业 · 全部在读营期与班级 · ${extensionScope}`;
+    if (this.classroomMode) {
+      const month = meta.monthLabel || "本月";
+      const extensionScope = report.includeExtension ? "含课后拓展" : "已排除课后拓展";
+      this.root.querySelector(".crm-alert-monthly-caption").textContent =
+        `${month} · ${report.classCode || "当前班级"} · ${extensionScope}`;
+    }
 
     this.root.querySelector(".crm-alert-summary").innerHTML = `
       <div class="crm-alert-summary__item" data-monthly-metric="students"><span>涉及学员</span><strong>${uniqueStudents.size}</strong></div>
