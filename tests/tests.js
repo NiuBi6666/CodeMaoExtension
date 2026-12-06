@@ -39,6 +39,7 @@ import {
   buildClassMonthlyHomeworkReport,
   classifyMonthlyHomeworkRows,
   currentShanghaiMonthKey,
+  monthlyAttendanceRecords,
   resolveCurrentMonthLessons,
   selectCurrentMonthEndedLessons
 } from "../src/monthly-report.js";
@@ -164,6 +165,23 @@ test("本月报告可补齐缺少日期的课节并继续严格筛选当月", as
   equal(result.unresolvedCount, 1);
   equal(result.warnings, ["1 个课节无法确认结束时间，已跳过"]);
   equal(checked, ["resolved", "unresolved", "status-from-query"]);
+});
+
+test("本月考勤沿用常规查询判定并排除未来课节", () => {
+  const lesson = { id: "lesson", name: "P79", endedAt: "2026-12-05T10:00:00+08:00" };
+  const issue = buildIssues({
+    camp: { id: "camp", name: "测试营期" }, lesson, includeAll: true,
+    records: [{ studentId: "1", currentClassId: "A", attendanceAt: "09:00", completionRate: 0 }]
+  })[0];
+  const records = monthlyAttendanceRecords([
+    issue,
+    { ...issue, issueTypes: ["transfer", "homework"] },
+    { ...issue, lessonEndedAt: "2026-12-13T10:00:00+08:00" },
+    { ...issue, lessonEndedAt: "2026-11-30T10:00:00+08:00" },
+    { ...issue, lessonEndedAt: "" }
+  ], new Map([["A", "A班"]]), "2026-12-06T10:00:00+08:00");
+  equal(records.map(({ studentId, className, lessonName, issueTypes }) => [studentId, className, lessonName, issueTypes]),
+    [["1", "A班", "P79", ["absence", "transfer"]]]);
 });
 
 test("月报逐班排除未开课、开课中以及未来课节记录", () => {
@@ -967,7 +985,12 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
         unsubmittedCount: 3,
         unpassedCount: 2,
         warnings: []
-      }
+      },
+      attendance: [
+        { ...firstLesson, issueTypes: ["absence"] },
+        { ...firstLesson, studentId: "1002", issueTypes: ["transfer"] },
+        { ...firstLesson, studentId: "9999", issueTypes: ["absence"] }
+      ]
     }
   });
   ok(ui.root.textContent.includes("2026年12月未完成作业"));
@@ -984,8 +1007,8 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   equal(row.cells.length, 4);
   equal(row.cells[0].querySelector("strong").textContent, "测试学员");
   equal(row.cells[0].querySelector(".crm-alert-student-id").textContent, "1001");
-  equal(row.cells[1].textContent, "--");
-  equal(row.cells[1].title, "本月报告仅统计作业");
+  equal(row.cells[1].querySelector("strong").textContent, "P1-基础练习");
+  equal(row.cells[1].querySelector(".crm-alert-lesson-badge--absence").textContent, "旷课");
   equal(row.cells[2].querySelector(".crm-alert-lesson-issue strong").textContent, "P2-综合练习");
   equal(row.cells[3].querySelectorAll(".crm-alert-lesson-issue").length, 1);
   equal(row.cells[3].querySelector(".crm-alert-lesson-issue strong").textContent, "P1-基础练习");
@@ -1118,7 +1141,7 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   equal(ui.root.querySelectorAll(".crm-alert-monthly-table tbody tr").length, 2);
   const singleLessonRow = differingProgress.closest("tr");
   const singleLessonHeight = singleLessonRow.getBoundingClientRect().height;
-  ok(singleLessonHeight >= 64 && singleLessonHeight <= 72, `单课节行高 ${singleLessonHeight}px`);
+  ok(singleLessonHeight >= 64 && singleLessonHeight <= 100, `单课节和考勤明细行高 ${singleLessonHeight}px`);
   const emptyCellStyle = getComputedStyle(singleLessonRow.querySelector(".crm-alert-cell-empty"));
   equal([emptyCellStyle.color, emptyCellStyle.fontSize], ["rgb(209, 213, 219)", "14px"]);
   equal(getComputedStyle(singleLessonRow.cells[0]).borderBottomColor, "rgb(240, 240, 240)");
@@ -1126,6 +1149,8 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   ui.root.querySelector('[data-monthly-filter="all"]').click();
   const allRows = [...ui.root.querySelectorAll(".crm-alert-monthly-table tbody tr")];
   equal(allRows.map((item) => item.querySelector(".crm-alert-student-id").textContent).sort(), ["1001", "1002"]);
+  equal(allRows.find((item) => item.querySelector(".crm-alert-student-id").textContent === "1002")
+    .cells[1].querySelector(".crm-alert-lesson-badge--transfer").textContent, "已调课");
   const firstStudentRow = allRows.find((item) => item.querySelector(".crm-alert-student-id").textContent === "1001");
   equal([...firstStudentRow.cells[2].querySelectorAll(".crm-alert-lesson-issue strong")].map((lesson) => lesson.textContent), ["P2-综合练习", "P1-基础练习"]);
   const unsubmittedBadge = firstStudentRow.querySelector(".crm-alert-monthly-status--unsubmitted");
@@ -1326,7 +1351,7 @@ test("课堂月报复用已有 CRM 标签页，跳过未就绪的工作台", asy
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.6.0");
+  equal(manifest.version, "1.6.1");
   equal(manifest.permissions, ["storage", "scripting"]);
   equal(manifest.background, { service_worker: "src/classroom-relay.js", type: "module" });
   equal(manifest.content_scripts.find((script) => script.js.includes("src/classroom-content.js")).matches,

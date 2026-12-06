@@ -139,6 +139,27 @@ export function classifyMonthlyHomeworkRows(issues, classNames = new Map()) {
   });
 }
 
+export function monthlyAttendanceRecords(issues, classNames, now) {
+  const current = parseDate(now);
+  const monthKey = currentShanghaiMonthKey(current);
+  const records = new Map();
+  for (const issue of issues || []) {
+    const tags = issue.issueTypes?.filter((type) => ["absence", "transfer", "mismatch"].includes(type)) || [];
+    const studentId = String(issue.studentId ?? "").trim();
+    const endedAt = parseDate(issue.lessonEndedAt);
+    if (!tags.length || !studentId || !endedAt || endedAt > current || issueMonthKey({ lessonEndedAt: endedAt }) !== monthKey) continue;
+    const { campId, campName, lessonId, lessonName, lessonEndedAt } = issue;
+    const classId = issue.currentClassId;
+    const key = JSON.stringify([studentId, campId, classId, lessonId || lessonName, endedAt.getTime()]);
+    const previous = records.get(key);
+    records.set(key, {
+      studentId, campName, className: classNames.get(classId) || classId, lessonName, lessonEndedAt,
+      issueTypes: [...new Set([...(previous?.issueTypes || []), ...tags])]
+    });
+  }
+  return [...records.values()];
+}
+
 export async function buildClassMonthlyHomeworkReport({
   classCode,
   now = new Date(),
@@ -250,6 +271,7 @@ export async function buildMonthlyHomeworkReport({
   if (!activeCamps.length) throw new Error("当前账号没有可查询的在读营期");
 
   const rows = [];
+  const attendance = [];
   const warnings = [];
   const classKeys = new Set();
   const lessonKeys = new Set();
@@ -308,6 +330,7 @@ export async function buildMonthlyHomeworkReport({
         if (issue.studentId) scannedStudents.add(`${camp.value}:${issue.studentId}`);
       }
       rows.push(...classifyMonthlyHomeworkRows(result.issues, classNames));
+      attendance.push(...monthlyAttendanceRecords(result.issues, classNames, now));
       successfulCamps += 1;
     } catch (error) {
       warnings.push(`${camp.label}：${error?.message || "查询失败"}`);
@@ -318,6 +341,7 @@ export async function buildMonthlyHomeworkReport({
   const uniqueStudents = new Set(rows.map((row) => row.studentId).filter(Boolean));
   return {
     rows,
+    attendance: attendance.filter(({ studentId }) => uniqueStudents.has(studentId)),
     meta: {
       monthKey,
       monthLabel: monthLabel(monthKey),

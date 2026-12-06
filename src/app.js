@@ -25,7 +25,7 @@ export async function startApp() {
   let selection = { campIds: [], classIds: [], lessonIds: [] };
   const classesByCamp = new Map();
   const lessonsByCamp = new Map();
-  let monthlyReport = { active: false, filter: "unsubmitted", rows: [], meta: {} };
+  let monthlyReport = { active: false, filter: "unsubmitted", rows: [], attendance: [], meta: {} };
 
   const ui = new AlertUI({
     onOpen: async () => {
@@ -57,7 +57,7 @@ export async function startApp() {
   async function loadMonthlyReport() {
     if (loadingPromise) return loadingPromise;
     const generation = requestGeneration;
-    monthlyReport = { active: true, filter: "unsubmitted", rows: [], meta: {} };
+    monthlyReport = { active: true, filter: "unsubmitted", rows: [], attendance: [], meta: {} };
     ui.update({
       monthlyReport,
       loading: true,
@@ -81,12 +81,13 @@ export async function startApp() {
           active: true,
           filter: "unsubmitted",
           rows: result.rows,
+          attendance: result.attendance,
           meta: result.meta
         };
         ui.update({ monthlyReport, loading: false, progress: "", error: "" });
       } catch (error) {
         if (generation === requestGeneration) {
-          monthlyReport = { active: true, filter: "unsubmitted", rows: [], meta: {} };
+          monthlyReport = { active: true, filter: "unsubmitted", rows: [], attendance: [], meta: {} };
           ui.update({
             monthlyReport,
             loading: false,

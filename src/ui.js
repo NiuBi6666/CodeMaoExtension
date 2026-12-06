@@ -165,13 +165,13 @@ function sortIssuesByLessonDescending(issues) {
     .map(({ issue }) => issue);
 }
 
-function groupMonthlyRowsByStudent(rows) {
+function groupMonthlyRowsByStudent(rows, attendance) {
   const students = new Map();
   for (const row of rows) {
     const studentId = String(row.studentId ?? "").trim();
     const studentKey = studentId || Symbol();
     if (!students.has(studentKey)) {
-      students.set(studentKey, { studentId, studentName: row.studentName, inclass: new Map(), homework: new Map() });
+      students.set(studentKey, { studentId, studentName: row.studentName, inclass: new Map(), homework: new Map(), attendance: [] });
     }
     const student = students.get(studentKey);
     const isInClass = row.category === "inclass" || (!row.category && row.categoryLabel === "课中作业");
@@ -183,6 +183,9 @@ function groupMonthlyRowsByStudent(rows) {
     ]);
     if (!lessons.has(lessonKey)) lessons.set(lessonKey, { ...row, tasks: [] });
     lessons.get(lessonKey).tasks.push(row);
+  }
+  for (const record of attendance) {
+    students.get(record.studentId)?.attendance.push(record);
   }
   return [...students.values()];
 }
@@ -653,7 +656,8 @@ export class AlertUI {
         ? '<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>点击“重新查询本月”读取当前班级。</span></div>'
         : '<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>返回常规查询后，可再次打开“本月未交作业”发起查询。</span></div>';
     } else {
-      const students = groupMonthlyRowsByStudent(visible);
+      const attendance = this.classroomMode ? [] : this.state.monthlyReport?.attendance || [];
+      const students = groupMonthlyRowsByStudent(visible, attendance);
       const idCount = students.filter((student) => student.studentId).length;
       tools.innerHTML = `
         <span class="crm-alert-monthly-result-count">${students.length} 名学员 · ${visible.length} 条明细</span>
@@ -671,7 +675,7 @@ export class AlertUI {
   renderMonthlyRow(student) {
     return `<tr>
       ${this.renderStudentInfo(student)}
-      ${this.classroomMode ? "" : `<td title="本月报告仅统计作业">${EMPTY_TABLE_CELL}</td>`}
+      ${this.classroomMode ? "" : `<td>${this.renderOtherLessons(sortIssuesByLessonDescending(student.attendance)) || EMPTY_TABLE_CELL}</td>`}
       <td>${this.renderMonthlyLessons(student.inclass) || EMPTY_TABLE_CELL}</td>
       <td>${this.renderMonthlyLessons(student.homework) || EMPTY_TABLE_CELL}</td>
     </tr>`;
@@ -942,7 +946,8 @@ export class AlertUI {
   }
 
   renderLessonIssue(issue, badges) {
-    const { camp, className } = this.issueLocation(issue);
+    const { camp, className } = issue.className
+      ? { camp: issue.campName, className: issue.className } : this.issueLocation(issue);
     const location = [camp, className].filter(Boolean).join(" / ");
     return this.renderLessonDetails(issue, location, badges.length ? `<div class="crm-alert-lesson-badges">${badges.join("")}</div>` : "");
   }
