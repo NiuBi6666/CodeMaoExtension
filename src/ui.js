@@ -171,11 +171,11 @@ function groupMonthlyRowsByStudent(rows, attendance) {
     const studentId = String(row.studentId ?? "").trim();
     const studentKey = studentId || Symbol();
     if (!students.has(studentKey)) {
-      students.set(studentKey, { studentId, studentName: row.studentName, inclass: new Map(), homework: new Map(), attendance: [] });
+      students.set(studentKey, { studentId, studentName: row.studentName, inclass: new Map(), homework: new Map(), extension: new Map(), attendance: [] });
     }
     const student = students.get(studentKey);
     const isInClass = row.category === "inclass" || (!row.category && row.categoryLabel === "课中作业");
-    const lessons = isInClass ? student.inclass : student.homework;
+    const lessons = row.category === "extension" ? student.extension : isInClass ? student.inclass : student.homework;
     const lessonKey = JSON.stringify([
       row.campId || row.campName,
       row.classId || row.className,
@@ -239,6 +239,7 @@ export class AlertUI {
       roster: [],
       issues: [],
       summaryIssues: null,
+      includeExtension: false,
       meta: {},
       catalog: { camps: [], classes: [], lessons: [] },
       selection: { campId: "", classId: "", lessonIds: [] },
@@ -460,6 +461,14 @@ export class AlertUI {
   }
 
   handleChange(event) {
+    if (event.target.hasAttribute("data-include-extension")) {
+      if (this.state.loading) return;
+      if (!event.target.checked && this.state.filters.type === "extension") this.state.filters.type = "all";
+      this.copyFeedback = "";
+      this.exportFeedback = "";
+      this.callbacks.onIncludeExtensionChange?.(event.target.checked);
+      return;
+    }
     if (this.scopeMenuOpen && event.target.dataset.scopeOption !== undefined) {
       const selected = new Set(this.scopeDraft);
       if (event.target.checked) selected.add(event.target.value);
@@ -597,9 +606,10 @@ export class AlertUI {
     const meta = report.meta || {};
     const uniqueStudents = new Set(rows.map((row) => row.studentId).filter(Boolean));
     const month = meta.monthLabel || "本月";
+    const extensionScope = report.includeExtension ? "含课后拓展" : "已排除课后拓展";
     this.root.querySelector(".crm-alert-monthly-caption").textContent = this.classroomMode
-      ? `${month} · ${report.classCode || "当前班级"} · 已排除课后拓展`
-      : `${month}未完成作业 · 全部在读营期与班级 · 已排除课后拓展`;
+      ? `${month} · ${report.classCode || "当前班级"} · ${extensionScope}`
+      : `${month}未完成作业 · 全部在读营期与班级 · ${extensionScope}`;
 
     this.root.querySelector(".crm-alert-summary").innerHTML = `
       <div class="crm-alert-summary__item" data-monthly-metric="students"><span>涉及学员</span><strong>${uniqueStudents.size}</strong></div>
@@ -615,9 +625,10 @@ export class AlertUI {
           <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员、ID 或课节" aria-label="搜索本月报告" enterkeyhint="search" />
         </div>
         <div class="crm-alert-filter-actions">
+          ${this.renderExtensionOption(report.includeExtension)}
           <button type="button" class="is-primary" data-action="monthly-reload"${disabled}>重新查询本月</button>
         </div>
-      </div>` : "";
+      </div>` : this.renderExtensionOption(report.includeExtension);
 
     const filterButtons = [["unsubmitted", "未提交"], ["unpassed", "已提交未通过"], ["all", "全部明细"]]
       .map(([value, label]) => `<button type="button" data-monthly-filter="${value}" class="${active === value ? "is-active" : ""}"${disabled}>${label}</button>`)
@@ -673,11 +684,15 @@ export class AlertUI {
   }
 
   renderMonthlyRow(student) {
+    const extension = student.extension.size ? `<div class="crm-alert-after-class-extension">
+      <span class="crm-alert-lesson-badge">课后拓展</span>
+      ${this.renderMonthlyLessons(student.extension)}
+    </div>` : "";
     return `<tr>
       ${this.renderStudentInfo(student)}
       ${this.classroomMode ? "" : `<td>${this.renderOtherLessons(sortIssuesByLessonDescending(student.attendance)) || EMPTY_TABLE_CELL}</td>`}
       <td>${this.renderMonthlyLessons(student.inclass) || EMPTY_TABLE_CELL}</td>
-      <td>${this.renderMonthlyLessons(student.homework) || EMPTY_TABLE_CELL}</td>
+      <td>${this.renderMonthlyLessons(student.homework) + extension || EMPTY_TABLE_CELL}</td>
     </tr>`;
   }
 
@@ -706,9 +721,10 @@ export class AlertUI {
   }
 
   monthlyReportRows() {
-    const rows = this.state.monthlyReport?.rows || [];
-    if (!this.classroomMode) return rows;
-    return rows.filter((row) => row.status === "unsubmitted" && (row.category === "inclass" || row.category === "homework"));
+    const { rows = [], includeExtension } = this.state.monthlyReport;
+    const inScope = rows.filter((row) => row.category !== "extension" || includeExtension);
+    if (!this.classroomMode) return inScope;
+    return inScope.filter((row) => row.status === "unsubmitted" && ["inclass", "homework", "extension"].includes(row.category));
   }
 
   visibleMonthlyRows() {
@@ -753,7 +769,7 @@ export class AlertUI {
     target.innerHTML = `
       <div class="crm-alert-summary__item crm-alert-summary__item--absence"><span>旷课</span><strong>${counts.absence}</strong></div>
       <div class="crm-alert-summary__item crm-alert-summary__item--homework"><span>作业未完成</span><strong>${counts.homework}</strong></div>
-      <div class="crm-alert-summary__item crm-alert-summary__item--extension"><span>拓展未完成</span><strong>${counts.extension}</strong></div>
+      ${this.state.includeExtension ? `<div class="crm-alert-summary__item crm-alert-summary__item--extension"><span>拓展未完成</span><strong>${counts.extension}</strong></div>` : ""}
       <div class="crm-alert-summary__item crm-alert-summary__item--transfer"><span>调课 / 待确认</span><strong>${counts.transfer}</strong></div>`;
   }
 
@@ -769,11 +785,16 @@ export class AlertUI {
           <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员姓名或 ID" aria-label="搜索学员" enterkeyhint="search" />
         </div>
         <div class="crm-alert-filter-actions">
+          ${this.renderExtensionOption(this.state.includeExtension)}
           <button type="button" data-action="reset"${loading ? " disabled" : ""}>重置</button>
           <button type="button" class="is-primary" data-action="refresh"${loading ? " disabled" : ""}>重新加载</button>
         </div>
       </div>`;
     if (this.scopeMenuOpen) this.updateScopeMenuChecks();
+  }
+
+  renderExtensionOption(checked) {
+    return `<label class="crm-alert-extension-option"><input type="checkbox" data-include-extension${checked ? " checked" : ""}${this.state.loading ? " disabled" : ""}>是否统计课后拓展</label>`;
   }
 
   renderScopePicker(kind, disabled) {
@@ -839,7 +860,9 @@ export class AlertUI {
     const target = this.root.querySelector(".crm-alert-segments");
     const active = this.state.filters.type;
     const disabled = this.state.loading ? " disabled" : "";
-    const filterButtons = [["all", "全部"], ["inclass", "课中作业"], ["homework", "课后作业"], ["extension", "课后拓展"], ["absence", "旷课"], ["transfer", "调课"]].map(([value, label]) =>
+    const filterButtons = [["all", "全部"], ["inclass", "课中作业"], ["homework", "课后作业"], ["extension", "课后拓展"], ["absence", "旷课"], ["transfer", "调课"]]
+      .filter(([value]) => value !== "extension" || this.state.includeExtension)
+      .map(([value, label]) =>
       `<button type="button" data-filter-type="${value}" class="${active === value ? "is-active" : ""}"${disabled}>${label}</button>`
     ).join("");
     target.innerHTML = `
@@ -902,7 +925,7 @@ export class AlertUI {
 
   renderStudentRow(student) {
     const homework = this.renderHomeworkLessons(student.homework, "homework");
-    const extension = student.extension.length ? `<div class="crm-alert-after-class-extension">
+    const extension = this.state.includeExtension && student.extension.length ? `<div class="crm-alert-after-class-extension">
       <span class="crm-alert-lesson-badge">课后拓展</span>
       ${this.renderHomeworkLessons(student.extension, "extension")}
     </div>` : "";
@@ -1040,13 +1063,13 @@ export class AlertUI {
         filenameParts = ["CRM本月作业报告", report.meta?.monthLabel, exportTimestamp()];
       } else {
         const students = groupIssuesByStudent(visible);
-        headers = EXPORT_HEADERS;
+        headers = this.state.includeExtension ? EXPORT_HEADERS : EXPORT_HEADERS.filter((_, index) => index !== 4);
         rows = students.map((student) => [
           String(student.studentId || "--"),
           student.studentName || "未命名学员",
           this.exportHomeworkLessons(student.inclass, "inclass"),
           this.exportHomeworkLessons(student.homework, "homework"),
-          this.exportHomeworkLessons(student.extension, "extension"),
+          ...(this.state.includeExtension ? [this.exportHomeworkLessons(student.extension, "extension")] : []),
           this.exportOtherLessons(student.other)
         ]);
         sheetName = "作业明细";

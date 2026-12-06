@@ -10,7 +10,8 @@ import { issueMonthKey, monthLabel, normalizeHomeworkItems, parseDate } from "./
 
 const CATEGORY_LABELS = {
   inclass: "课中作业",
-  homework: "课后作业"
+  homework: "课后作业",
+  extension: "课后拓展"
 };
 
 export function currentShanghaiMonthKey(now = new Date()) {
@@ -91,13 +92,15 @@ function reportStatus(item) {
   return "";
 }
 
-export function classifyMonthlyHomeworkRows(issues, classNames = new Map()) {
+export function classifyMonthlyHomeworkRows(issues, classNames = new Map(), { includeExtension = false } = {}) {
   const rows = [];
   for (const issue of issues || []) {
     for (const [category, items] of [
       ["inclass", issue.inClassHomework],
-      ["homework", issue.homework]
+      ["homework", issue.homework],
+      ["extension", issue.extensions]
     ]) {
+      if (category === "extension" && !includeExtension) continue;
       for (const [itemIndex, item] of normalizeHomeworkItems(items).entries()) {
         if (item.total <= 0) continue;
         const status = reportStatus(item);
@@ -162,6 +165,7 @@ export function monthlyAttendanceRecords(issues, classNames, now) {
 
 export async function buildClassMonthlyHomeworkReport({
   classCode,
+  includeExtension = false,
   now = new Date(),
   onProgress = () => {}
 } = {}, {
@@ -233,7 +237,7 @@ export async function buildClassMonthlyHomeworkReport({
     issue.studentId && classKeys.has(normalizeClassKey(issue.currentClassId)) &&
     selectCurrentMonthEndedLessons([{ endedAt: issue.lessonEndedAt }], now).length > 0
   ));
-  const rows = classifyMonthlyHomeworkRows(issues)
+  const rows = classifyMonthlyHomeworkRows(issues, undefined, { includeExtension })
     .filter((row) => row.status === "unsubmitted")
     .map((row) => ({ ...row, classId: classOption.value, className: classKey }));
   const warnings = [...resolution.warnings, ...(result.meta?.warnings || [])];
@@ -243,6 +247,7 @@ export async function buildClassMonthlyHomeworkReport({
     meta: {
       monthKey,
       monthLabel: monthLabel(monthKey),
+      includeExtension,
       generatedAt: new Date().toISOString(),
       classCode: classKey,
       className: classKey,
@@ -261,6 +266,7 @@ export async function buildClassMonthlyHomeworkReport({
 export async function buildMonthlyHomeworkReport({
   roster = [],
   overrides = {},
+  includeExtension = false,
   now = new Date(),
   onProgress = () => {}
 } = {}) {
@@ -329,7 +335,7 @@ export async function buildMonthlyHomeworkReport({
       for (const issue of result.issues || []) {
         if (issue.studentId) scannedStudents.add(`${camp.value}:${issue.studentId}`);
       }
-      rows.push(...classifyMonthlyHomeworkRows(result.issues, classNames));
+      rows.push(...classifyMonthlyHomeworkRows(result.issues, classNames, { includeExtension }));
       attendance.push(...monthlyAttendanceRecords(result.issues, classNames, now));
       successfulCamps += 1;
     } catch (error) {
@@ -345,6 +351,7 @@ export async function buildMonthlyHomeworkReport({
     meta: {
       monthKey,
       monthLabel: monthLabel(monthKey),
+      includeExtension,
       generatedAt: new Date().toISOString(),
       campCount: activeCamps.length,
       classCount: classKeys.size,

@@ -108,7 +108,7 @@ test("本月报告只选择北京时间当月且已经结束的课节", () => {
 });
 
 test("本月报告区分未提交和已提交未通过并排除拓展", () => {
-  const rows = classifyMonthlyHomeworkRows([{
+  const issues = [{
     id: "camp:lesson:student:class",
     studentId: "1001",
     studentName: "测试学员",
@@ -128,7 +128,8 @@ test("本月报告区分未提交和已提交未通过并排除拓展", () => {
       { type: "客观题", submitted: 1, passed: 0, total: 2 }
     ],
     extensions: [{ type: "课后拓展", submitted: 0, passed: 0, total: 3 }]
-  }], new Map([["class-a", "A班"]]));
+  }];
+  const rows = classifyMonthlyHomeworkRows(issues, new Map([["class-a", "A班"]]));
 
   equal(rows.map((row) => [row.category, row.workType, row.status]), [
     ["inclass", "创作题", "unsubmitted"],
@@ -137,6 +138,9 @@ test("本月报告区分未提交和已提交未通过并排除拓展", () => {
   ]);
   ok(rows.every((row) => row.className === "A班"));
   ok(rows.every((row) => row.category !== "extension"));
+  const optedIn = classifyMonthlyHomeworkRows(issues, undefined, { includeExtension: true });
+  equal(optedIn.filter(({ category }) => category === "extension").map(({ categoryLabel, status }) => [categoryLabel, status]),
+    [["课后拓展", "unsubmitted"]]);
 });
 
 test("本月报告可补齐缺少日期的课节并继续严格筛选当月", async () => {
@@ -692,7 +696,7 @@ test("作业明细按学生合并并按课节倒序列出未完成课程", () =>
 });
 
 test("作业明细表合并学生信息并分层展示同一学生的多节课", () => {
-  const ui = new AlertUI({});
+  const ui = new AlertUI({ onIncludeExtensionChange: (includeExtension) => ui.update({ includeExtension }) });
   ui.mount();
   try {
     ui.update({
@@ -731,6 +735,12 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
       ]
     });
     ui.open();
+    const extensionOption = ui.root.querySelector("[data-include-extension]");
+    equal(extensionOption.checked, false);
+    equal(ui.root.querySelector("[data-filter-type=extension], .crm-alert-summary__item--extension, .crm-alert-after-class-extension"), null);
+    extensionOption.click();
+    ok(ui.root.querySelector("[data-filter-type=extension]"));
+    ok(ui.root.querySelector(".crm-alert-summary__item--extension"));
     const table = ui.root.querySelector(".crm-alert-student-table");
     const rows = table.querySelectorAll("tbody tr");
     equal(rows.length, 1);
@@ -836,6 +846,7 @@ test("课堂月报仅显示当前班级的未提交学员和作业", () => {
   let closes = 0;
   const ui = new AlertUI({
     onOpen: () => ui.open(),
+    onIncludeExtensionChange: (includeExtension) => ui.update({ monthlyReport: { includeExtension } }),
     onMonthlyReport: () => { reloads += 1; },
     onClose: () => { closes += 1; }
   }, { classroomMode: true });
@@ -875,6 +886,12 @@ test("课堂月报仅显示当前班级的未提交学员和作业", () => {
     ok(drawer.querySelector("tbody").textContent.includes("未交学员"));
     ok(!drawer.querySelector("tbody").textContent.includes("已交学员"));
     ok(!drawer.querySelector("tbody").textContent.includes("拓展学员"));
+    equal(drawer.querySelector("[data-include-extension]").checked, false);
+    drawer.querySelector("[data-include-extension]").click();
+    equal(ui.visibleMonthlyRows().map(({ studentId }) => studentId), ["100", "102"]);
+    ok(drawer.querySelector(".crm-alert-after-class-extension").textContent.includes("课后拓展"));
+    drawer.querySelector("[data-include-extension]").click();
+    equal(ui.visibleMonthlyRows().map(({ studentId }) => studentId), ["100"]);
     ok(drawer.querySelector("[data-copy-ids]"));
     ok(drawer.querySelector("[data-export-excel]"));
     const query = drawer.querySelector('[data-filter="query"]');
@@ -1008,8 +1025,8 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   ok(ui.root.textContent.includes("测试学员"));
   equal(ui.visibleMonthlyRows().map((row) => row.studentId), ["1001", "1001", "1001"]);
   const monthlyFilters = ui.root.querySelector(".crm-alert-filters");
-  equal(monthlyFilters.children.length, 0);
-  equal(getComputedStyle(monthlyFilters).display, "none");
+  equal(monthlyFilters.children.length, 1);
+  equal(monthlyFilters.querySelector("[data-include-extension]").checked, false);
   ui.open();
   const table = ui.root.querySelector(".crm-alert-monthly-table");
   const header = table.querySelector("th");
@@ -1271,6 +1288,26 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
   }
 });
 
+test("常规查询默认排除仅有拓展异常的记录", async () => {
+  const scopes = [{
+    campId: "c", campName: "测试营期", classIds: ["a"], classes: [{ value: "a", label: "A班" }],
+    lessonIds: ["l"], lessons: [{ value: "l", label: "P1" }]
+  }];
+  const entries = [
+    { id: "1", studentId: "1", issueTypes: ["extension"] },
+    { id: "2", studentId: "2", issueTypes: ["absence", "extension"], extensions: [{ type: "OJ题" }] },
+    { id: "3", studentId: "3", issueTypes: [] }
+  ];
+  const sources = { queryClass: async () => ({ issues: entries }) };
+  const defaultReport = await querySelectedScopes({ scopes }, sources);
+  equal(defaultReport.issues.map(({ studentId, issueTypes }) => [studentId, issueTypes]),
+    [["2", ["absence"]], ["3", []]]);
+  equal(defaultReport.issues[0].extensions, []);
+  const enabledReport = await querySelectedScopes({ scopes, includeExtension: true }, sources);
+  equal(enabledReport.issues.map(({ studentId, issueTypes }) => [studentId, issueTypes]),
+    entries.map(({ studentId, issueTypes }) => [studentId, issueTypes]));
+});
+
 test("课堂入口识别当前顶栏班级编码", () => {
   const header = document.createElement("header");
   header.style.cssText = "position:fixed;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:12px";
@@ -1345,14 +1382,14 @@ test("课堂月报复用已有 CRM 标签页，跳过未就绪的工作台", asy
     scripting: {
       executeScript: async ({ target, args }) => {
         calls.push(target.tabId);
-        equal(args, [code]);
+        equal(args, [code, true]);
         return [{ result: target.tabId === 20
           ? { ok: false, needsWorkbarData: true, error: "教学期未就绪" }
           : { ok: true, result } }];
       }
     }
   };
-  equal(await requestCrmReport(code, { windowId: 1, openerTabId: 20 }, browser), { ok: true, result });
+  equal(await requestCrmReport(code, { windowId: 1, openerTabId: 20 }, browser, true), { ok: true, result });
   equal(calls, [20, 10]);
   const missing = await requestCrmReport(code, { windowId: 1 }, { tabs: { query: async () => [] } });
   ok(!missing.ok && missing.error.includes("未找到 CRM 工作台"));
@@ -1361,7 +1398,7 @@ test("课堂月报复用已有 CRM 标签页，跳过未就绪的工作台", asy
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.6.2");
+  equal(manifest.version, "1.6.3");
   equal(manifest.permissions, ["storage", "scripting"]);
   equal(manifest.background, { service_worker: "src/classroom-relay.js", type: "module" });
   equal(manifest.content_scripts.find((script) => script.js.includes("src/classroom-content.js")).matches,

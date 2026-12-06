@@ -12,21 +12,22 @@ export function startClassroomReport() {
       ui.open();
       loadReport();
     },
-    onMonthlyReport: () => loadReport(),
+    onMonthlyReport: () => loadReport(ui.state.monthlyReport.includeExtension),
+    onIncludeExtensionChange: (checked) => loadReport(checked),
     onClose: () => {
       generation += 1;
-      ui.update({ monthlyReport: blank(), loading: false, error: "", progress: "" });
+      ui.update({ monthlyReport: { ...blank(), includeExtension: false }, loading: false, error: "", progress: "" });
     }
   }, { classroomMode: true });
   ui.mount();
 
-  async function loadReport() {
+  async function loadReport(includeExtension = false) {
     if (!toolbar?.classCode || ui.state.loading) return;
     const { classCode } = toolbar;
     const current = ++generation;
-    ui.update({ monthlyReport: blank(classCode), loading: true, error: "", progress: "正在读取当前班级本月作业…" });
+    ui.update({ monthlyReport: { ...blank(classCode), includeExtension }, loading: true, error: "", progress: "正在读取当前班级本月作业…" });
     try {
-      const response = await chrome.runtime.sendMessage({ type: CLASSROOM_REQUEST, classCode });
+      const response = await chrome.runtime.sendMessage({ type: CLASSROOM_REQUEST, classCode, includeExtension });
       if (current !== generation || toolbar?.classCode !== classCode) return;
       if (!response?.ok) throw new Error(response?.error || "当前班级作业查询失败，请重试。");
       const { rows, meta } = response.result;

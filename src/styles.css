@@ -303,6 +303,27 @@
   align-items: center;
   gap: 8px;
 }
+#crm-learning-alert-root .crm-alert-extension-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding-inline: 8px;
+  color: #475569;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#crm-learning-alert-root .crm-alert-extension-option input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--crm-alert-blue);
+}
+#crm-learning-alert-root .crm-alert-extension-option input:focus-visible {
+  outline: 2px solid var(--crm-alert-blue);
+  outline-offset: 2px;
+}
 .crm-alert-filter-actions button {
   min-width: 56px;
   height: 30px;
@@ -678,6 +699,11 @@
 }
 #crm-learning-alert-root .crm-alert-summary__item span { color: #6b7280; font-size: 13px; line-height: 18px; }
 #crm-learning-alert-root .crm-alert-summary__item strong { font-size: 22px; font-weight: 700; line-height: 28px; white-space: nowrap; }
+@media (min-width: 721px) {
+  #crm-learning-alert-root:not(.is-monthly-report) .crm-alert-summary:not(:has(.crm-alert-summary__item--extension)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 #crm-learning-alert-root.is-monthly-report [data-monthly-metric="students"] strong { color: #0f766e; }
 #crm-learning-alert-root.is-monthly-report [data-monthly-metric="unsubmitted"] strong { color: #ef4444; }
 #crm-learning-alert-root.is-monthly-report [data-monthly-metric="unpassed"] strong { color: #d97706; }

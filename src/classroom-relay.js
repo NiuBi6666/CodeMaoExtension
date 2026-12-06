@@ -1,11 +1,11 @@
 import { CLASSROOM_REQUEST, classroomClassCode, isClassroomBoard } from "./classroom-context.js";
 
 // Chrome runs this function in the selected CRM tab's isolated extension world.
-async function readReportInCrm(classCode) {
+async function readReportInCrm(classCode, includeExtension) {
   if (location.origin !== "https://sk-crm.codemao.cn") return null;
   try {
     const { buildClassMonthlyHomeworkReport } = await import(chrome.runtime.getURL("src/monthly-report.js"));
-    const result = await buildClassMonthlyHomeworkReport({ classCode });
+    const result = await buildClassMonthlyHomeworkReport({ classCode, includeExtension });
     return { ok: true, result };
   } catch (error) {
     const message = error?.message || "读取当前班级作业失败。";
@@ -16,7 +16,7 @@ async function readReportInCrm(classCode) {
   }
 }
 
-export async function requestCrmReport(classCode, sourceTab, browser = chrome) {
+export async function requestCrmReport(classCode, sourceTab, browser = chrome, includeExtension = false) {
   const tabs = await browser.tabs.query({ url: "https://sk-crm.codemao.cn/*" });
   if (!tabs.length) return { ok: false, error: "当前 Chrome 窗口组中未找到 CRM 工作台。请在同一个 Chrome 用户下打开工作台，再重新查询。" };
   const priority = (tab) => tab.id === sourceTab.openerTabId ? 0 : tab.windowId === sourceTab.windowId ? 1 : 2;
@@ -27,7 +27,7 @@ export async function requestCrmReport(classCode, sourceTab, browser = chrome) {
       const [{ result } = {}] = await browser.scripting.executeScript({
         target: { tabId: tab.id },
         func: readReportInCrm,
-        args: [classCode]
+        args: [classCode, includeExtension]
       });
       if (result?.needsWorkbarData) unavailable = result;
       else if (typeof result?.ok === "boolean") return result;
@@ -46,7 +46,7 @@ globalThis.chrome?.runtime?.onMessage?.addListener((message, sender, sendRespons
     sendResponse({ ok: false, error: "当前课堂未识别到有效班级编码。" });
     return;
   }
-  requestCrmReport(classCode, sender.tab).then(sendResponse, () =>
+  requestCrmReport(classCode, sender.tab, chrome, message.includeExtension === true).then(sendResponse, () =>
     sendResponse({ ok: false, error: "无法连接 CRM 工作台，请刷新工作台后重试。" })
   );
   return true;

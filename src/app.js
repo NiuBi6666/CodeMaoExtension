@@ -19,6 +19,7 @@ export async function startApp() {
   let baseIssues = [];
   let baseMeta = {};
   let activeFilterType = "all";
+  let includeExtension = false;
   let loadingPromise = null;
   let requestGeneration = 0;
   let catalog = { camps: [], classes: [], lessons: [] };
@@ -39,6 +40,14 @@ export async function startApp() {
     onClassChange: changeClasses,
     onLessonChange: changeLessons,
     onFilterChange: (type) => loadCategory(type),
+    onIncludeExtensionChange: (checked) => {
+      if (loadingPromise) return;
+      if (monthlyReport.active) return loadMonthlyReport(checked, ui.state.monthlyReport.filter);
+      includeExtension = checked;
+      if (!checked && activeFilterType === "extension") activeFilterType = "all";
+      ui.update({ includeExtension });
+      if (selection.lessonIds.length) return refresh();
+    },
     onPromote: promoteHomeClass,
     onRestore: restoreHomeClass,
     onMonthlyReport: () => loadMonthlyReport(),
@@ -54,10 +63,10 @@ export async function startApp() {
   ui.mount();
   ui.update({ roster, issues, meta, catalog, selection, monthlyReport, summaryIssues: null });
 
-  async function loadMonthlyReport() {
+  async function loadMonthlyReport(includeExtension = false, filter = "unsubmitted") {
     if (loadingPromise) return loadingPromise;
     const generation = requestGeneration;
-    monthlyReport = { active: true, filter: "unsubmitted", rows: [], attendance: [], meta: {} };
+    monthlyReport = { active: true, filter, includeExtension, rows: [], attendance: [], meta: {} };
     ui.update({
       monthlyReport,
       loading: true,
@@ -69,6 +78,7 @@ export async function startApp() {
         const result = await buildMonthlyHomeworkReport({
           roster,
           overrides,
+          includeExtension,
           onProgress: ({ completed, total, label }) => {
             if (generation !== requestGeneration) return;
             ui.update({
@@ -79,7 +89,8 @@ export async function startApp() {
         if (generation !== requestGeneration) return;
         monthlyReport = {
           active: true,
-          filter: "unsubmitted",
+          filter,
+          includeExtension,
           rows: result.rows,
           attendance: result.attendance,
           meta: result.meta
@@ -87,7 +98,7 @@ export async function startApp() {
         ui.update({ monthlyReport, loading: false, progress: "", error: "" });
       } catch (error) {
         if (generation === requestGeneration) {
-          monthlyReport = { active: true, filter: "unsubmitted", rows: [], attendance: [], meta: {} };
+          monthlyReport = { active: true, filter, includeExtension, rows: [], attendance: [], meta: {} };
           ui.update({
             monthlyReport,
             loading: false,
@@ -244,7 +255,7 @@ export async function startApp() {
       ui.update({ loading: true, progress: "正在查询所选营期、班级和课节…", error: "" });
       try {
         const result = await querySelectedScopes({
-          scopes, roster, overrides, categoryType,
+          scopes, roster, overrides, categoryType, includeExtension,
           onProgress: ({ label, completed, total }) => {
             if (generation !== requestGeneration) return;
             ui.update({ progress: label + (total ? "（" + completed + "/" + total + "）" : "") });
@@ -317,6 +328,7 @@ export async function startApp() {
     requestGeneration += 1;
     loadingPromise = null;
     activeFilterType = "all";
+    includeExtension = false;
     selection = { campIds: [], classIds: [], lessonIds: [] };
     classesByCamp.clear();
     lessonsByCamp.clear();
@@ -328,7 +340,7 @@ export async function startApp() {
     baseIssues = [];
     baseMeta = {};
     monthlyReport = { ...monthlyReport, active: false };
-    ui.update({ selection, catalog, issues, meta, monthlyReport, summaryIssues: null, loading: false, error: "", progress: "" });
+    ui.update({ selection, catalog, issues, meta, monthlyReport, includeExtension, summaryIssues: null, loading: false, error: "", progress: "" });
   }
 
   async function promoteHomeClass(issue) {

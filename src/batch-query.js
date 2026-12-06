@@ -5,12 +5,17 @@ export async function querySelectedScopes({
   roster,
   overrides,
   categoryType = "all",
+  includeExtension = false,
   onProgress = () => {}
 }, {
   queryClass = collectAllIssues,
   queryCamp = collectCampLessonIssues,
   queryCategory = collectCategoryRows
 } = {}) {
+  if (categoryType === "extension" && !includeExtension) {
+    throw new Error("请先勾选“是否统计课后拓展”");
+  }
+
   const jobs = scopes.flatMap((scope) => {
     const lessonIds = [...new Set(scope.lessonIds)];
     const lessonOptions = scope.lessons.filter((lesson) => lessonIds.includes(lesson.value));
@@ -41,7 +46,15 @@ export async function querySelectedScopes({
     onProgress({ label: job.label, completed: index + 1, total: jobs.length });
     try {
       const result = await job.run();
-      for (const issue of result.issues) {
+      for (const record of result.issues) {
+        let issue = record;
+        if (!includeExtension) {
+          const originalTypes = record.issueTypes || [];
+          const issueTypes = originalTypes.filter((type) => type !== "extension");
+          // Keep ordinary rows and rows with other issues in the "all" result.
+          if (originalTypes.includes("extension") && !issueTypes.length) continue;
+          issue = { ...record, issueTypes, extensions: [], incompleteExtensions: [] };
+        }
         const queried = job.classes.find((item) => item.value === issue.currentClassId || item.label === issue.currentClassId);
         const labels = rows.get(issue.id)?.queryClassNames || [];
         const winner = queried?.label || (job.classes.length === 1 ? job.classes[0].label : "");
