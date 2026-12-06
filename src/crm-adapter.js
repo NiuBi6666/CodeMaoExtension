@@ -644,7 +644,7 @@ export async function loadLessonCatalog(campId, { endedLessonsOnly = false } = {
   };
 }
 
-async function mapWithConcurrency(items, concurrency, worker) {
+export async function mapWithConcurrency(items, concurrency, worker) {
   const results = new Array(items.length);
   let cursor = 0;
   async function run() {
@@ -762,6 +762,7 @@ async function fetchStudentPages(bridge, teacherId, camp, lesson, classId = "", 
     allClasses: !classId
   });
   const firstPage = extractStudentPage(first.data);
+  const explicitEndAt = findLessonEndedAt(first.data, firstPage.records);
   const pages = firstPageOnly
     ? 1
     : Math.min(20, Math.ceil(firstPage.total / Math.max(1, firstPage.pageSize || firstPage.records.length || pageSize)));
@@ -782,7 +783,7 @@ async function fetchStudentPages(bridge, teacherId, camp, lesson, classId = "", 
       });
       return extractStudentPage(response.data).records;
     }),
-    includeTotal
+    includeTotal && (!firstPageOnly || !explicitEndAt)
       ? bridge.replay("teachTotal", {
           teacherId,
           campId: camp.id,
@@ -795,7 +796,6 @@ async function fetchStudentPages(bridge, teacherId, camp, lesson, classId = "", 
   records.push(...additionalRecords.flat());
   const totalData = totalResponse?.data || null;
   const dataUpdatedAt = findDataUpdatedAt(totalData) || findDataUpdatedAt(first.data);
-  const explicitEndAt = findLessonEndedAt(first.data, firstPage.records);
   const lessonPhase = lessonPhaseFromRecord(first.data) || lessonPhaseFromRecord(first.data?.data);
   const lessonStartsAt = firstDate(first.data, LESSON_START_FIELDS)
     || firstDate(first.data?.data, LESSON_START_FIELDS);

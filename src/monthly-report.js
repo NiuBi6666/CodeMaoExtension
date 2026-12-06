@@ -3,6 +3,7 @@ import {
   loadCampCatalog,
   loadClassCatalog,
   loadLessonCatalog,
+  mapWithConcurrency,
   normalizeClassKey,
   resolveLessonEndedAt
 } from "./crm-adapter.js";
@@ -13,6 +14,7 @@ const CATEGORY_LABELS = {
   homework: "课后作业",
   extension: "课后拓展"
 };
+const LESSON_DATE_CONCURRENCY = 4;
 
 export function currentShanghaiMonthKey(now = new Date()) {
   const key = issueMonthKey({ lessonEndedAt: now });
@@ -44,12 +46,11 @@ export async function resolveCurrentMonthLessons({
   resolveLessonDate = resolveLessonEndedAt,
   onProgress = () => {}
 }) {
-  const resolved = [];
-  const warnings = [];
-  let unresolvedCount = 0;
   const current = parseDate(now);
   if (!current) throw new Error("无法识别当前时间");
   const monthKey = currentShanghaiMonthKey(current);
+  const resolved = [];
+  const pending = [];
   for (const [index, lesson] of lessons.entries()) {
     const catalogAllowsLesson = lessonCanBeCounted(lesson, current);
     const catalogEnd = parseDate(lesson.endedAt);
@@ -57,30 +58,46 @@ export async function resolveCurrentMonthLessons({
     const verifyClassStatus = classOption && (!catalogAllowsLesson || catalogEnd > current)
       && (!catalogDate || issueMonthKey({ lessonEndedAt: catalogDate }) === monthKey);
     if (!catalogAllowsLesson && !verifyClassStatus) continue;
-    let endedAt = lesson?.endedAt || "";
-    let { phase, startsAt } = lesson;
-    if (verifyClassStatus || !parseDate(endedAt)) {
-      onProgress({
-        completed: index,
-        total: lessons.length,
-        label: `正在识别课节日期：${lesson?.label || lesson?.value || index + 1}`
-      });
-      try {
-        const result = await resolveLessonDate({ campId, classId, lessonOption: lesson, ...(classOption ? { classOption } : {}) });
-        if (!lessonCanBeCounted(result, current)) continue;
-        endedAt = result?.endedAt || (result?.phase === "ended" ? result.startsAt : "") || "";
-        phase = result?.phase || "";
-        startsAt = result?.startsAt || (verifyClassStatus ? "" : startsAt);
-      } catch (error) {
-        warnings.push(`${lesson?.label || lesson?.value || "未知课节"}：${error?.message || "日期读取失败"}`);
-      }
+    if (verifyClassStatus || !catalogEnd) {
+      pending.push({ lesson, verifyClassStatus, index });
+    } else {
+      resolved[index] = lesson;
     }
-    if (!parseDate(endedAt)) unresolvedCount += 1;
-    else resolved.push({ ...lesson, endedAt, phase, startsAt });
+  }
+  let completed = 0;
+  const reportProgress = () => onProgress({
+    completed, total: pending.length, label: "正在识别课节日期"
+  });
+  if (pending.length) reportProgress();
+  const results = await mapWithConcurrency(pending, LESSON_DATE_CONCURRENCY, async ({ lesson, verifyClassStatus }) => {
+    try {
+      const result = await resolveLessonDate({ campId, classId, lessonOption: lesson, ...(classOption ? { classOption } : {}) });
+      if (!lessonCanBeCounted(result, current)) return {};
+      const endedAt = result?.endedAt || (result?.phase === "ended" ? result.startsAt : "");
+      if (!parseDate(endedAt)) return { unresolved: true };
+      return { lesson: {
+        ...lesson,
+        endedAt,
+        phase: result?.phase || "",
+        startsAt: result?.startsAt || (verifyClassStatus ? "" : lesson.startsAt)
+      } };
+    } catch (error) {
+      return { unresolved: true, warning: `${lesson.label || lesson.value || "未知课节"}：${error?.message || "日期读取失败"}` };
+    } finally {
+      completed += 1;
+      reportProgress();
+    }
+  });
+  const warnings = [];
+  let unresolvedCount = 0;
+  for (const [index, result] of results.entries()) {
+    if (result.lesson) resolved[pending[index].index] = result.lesson;
+    if (result.unresolved) unresolvedCount += 1;
+    if (result.warning) warnings.push(result.warning);
   }
   if (unresolvedCount) warnings.push(`${unresolvedCount} 个课节无法确认结束时间，已跳过`);
   return {
-    lessons: selectCurrentMonthEndedLessons(resolved, now),
+    lessons: selectCurrentMonthEndedLessons(resolved, current),
     warnings,
     unresolvedCount
   };

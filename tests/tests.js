@@ -171,6 +171,28 @@ test("本月报告可补齐缺少日期的课节并继续严格筛选当月", as
   equal(checked, ["resolved", "unresolved", "status-from-query"]);
 });
 
+test("月报日期核对最多并行四节课，并按完成数显示进度", async () => {
+  const endedAt = "2026-12-03T10:00:00+08:00";
+  const pending = new Map();
+  const progress = [];
+  const lessons = Array.from({ length: 6 }, (_, index) => (
+    index === 2 ? { value: index, endedAt } : { value: index }
+  ));
+  const report = resolveCurrentMonthLessons({
+    lessons, now: "2026-12-04T20:00:00+08:00",
+    resolveLessonDate: ({ lessonOption }) => new Promise((resolve) => pending.set(lessonOption.value, resolve)),
+    onProgress: ({ completed, total }) => progress.push([completed, total])
+  });
+  equal([...pending.keys()], [0, 1, 3, 4]);
+  pending.get(4)({ endedAt });
+  await Promise.resolve();
+  await Promise.resolve();
+  equal([...pending.keys()], [0, 1, 3, 4, 5]);
+  for (const index of [5, 3, 1, 0]) pending.get(index)({ endedAt });
+  equal((await report).lessons.map(({ value }) => value), [0, 1, 2, 3, 4, 5]);
+  equal(progress, [[0, 5], [1, 5], [2, 5], [3, 5], [4, 5], [5, 5]]);
+});
+
 test("本月考勤沿用常规查询判定并排除未来课节", () => {
   const lesson = { id: "lesson", name: "P79", endedAt: "2026-12-05T10:00:00+08:00" };
   const issue = buildIssues({
@@ -1398,7 +1420,7 @@ test("课堂月报复用已有 CRM 标签页，跳过未就绪的工作台", asy
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.6.3");
+  equal(manifest.version, "1.6.4");
   equal(manifest.permissions, ["storage", "scripting"]);
   equal(manifest.background, { service_worker: "src/classroom-relay.js", type: "module" });
   equal(manifest.content_scripts.find((script) => script.js.includes("src/classroom-content.js")).matches,
