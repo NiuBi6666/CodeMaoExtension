@@ -261,7 +261,7 @@ export class AlertUI {
             <span class="crm-alert-monthly-caption" hidden></span>
           </div>
           <div class="crm-alert-header__actions">
-            <button type="button" data-action="monthly-report" aria-pressed="false">本月未交作业</button>
+            <button type="button" data-action="monthly-report">本月未交作业</button>
             <button class="crm-alert-icon-button" type="button" data-action="close" title="关闭" aria-label="关闭">×</button>
           </div>
         </header>
@@ -401,10 +401,6 @@ export class AlertUI {
     }
     if (button.dataset.action === "monthly-reload") {
       this.callbacks.onMonthlyReport?.();
-      return;
-    }
-    if (button.dataset.action === "monthly-back") {
-      this.callbacks.onMonthlyReportClose?.();
       return;
     }
     if (button.dataset.monthlyFilter) {
@@ -578,7 +574,8 @@ export class AlertUI {
     if (!this.root) return;
     const monthlyActive = Boolean(this.state.monthlyReport?.active);
     this.root.classList.toggle("is-monthly-report", monthlyActive);
-    this.root.querySelector('.crm-alert-header [data-action="monthly-report"]').setAttribute("aria-pressed", String(monthlyActive));
+    this.root.querySelector('.crm-alert-header [data-action="monthly-report"]').textContent =
+      monthlyActive ? "返回常规查询" : "本月未交作业";
     this.root.querySelector(".crm-alert-monthly-caption").hidden = !monthlyActive;
     this.renderStatus();
     if (monthlyActive) {
@@ -622,7 +619,6 @@ export class AlertUI {
           <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员、ID、班级或课节" aria-label="搜索本月报告" enterkeyhint="search" />
         </div>
         <div class="crm-alert-filter-actions">
-          <button type="button" data-action="monthly-back"${disabled}>返回常规查询</button>
           <button type="button" class="is-primary" data-action="monthly-reload"${disabled}>重新查询本月</button>
         </div>
       </div>`;

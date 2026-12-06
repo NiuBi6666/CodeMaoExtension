@@ -797,7 +797,7 @@
 #crm-learning-alert-root .crm-alert-monthly-result-tools:empty { display: none; }
 #crm-learning-alert-root .crm-alert-monthly-result-count { color: #64748b; font-size: 12px; }
 
-#crm-learning-alert-root.is-monthly-report .crm-alert-header [data-action="monthly-report"][aria-pressed="true"] {
+#crm-learning-alert-root.is-monthly-report .crm-alert-header [data-action="monthly-report"] {
   border-color: #93c5fd;
   background: #eff6ff;
   color: #1d4ed8;

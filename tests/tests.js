@@ -820,8 +820,10 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   ui.queryDraft = "常规查询姓名";
   ui.commitQueryFilter();
   const modeButton = ui.root.querySelector('.crm-alert-header [data-action="monthly-report"]');
+  equal(modeButton.textContent, "本月未交作业");
   modeButton.click();
   equal(monthlyQueries, 1);
+  equal(modeButton.textContent, "返回常规查询");
   equal(ui.root.querySelector('input[data-filter="query"]').value, "");
   ui.update({
     monthlyReport: {
@@ -1003,7 +1005,7 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
     equal([number.fontSize, number.fontWeight], ["22px", "700"]);
     equal(style.flexDirection, "row");
   }
-  equal(modeButton.getAttribute("aria-pressed"), "true");
+  equal([...ui.root.querySelectorAll(".crm-alert-filters button")].map((button) => button.textContent), ["重新查询本月"]);
   equal(getComputedStyle(modeButton).backgroundColor, "rgb(239, 246, 255)");
   for (const button of ui.root.querySelectorAll(".crm-alert-header button, .crm-alert-filters button, .crm-alert-segments button")) {
     const style = getComputedStyle(button);
@@ -1076,19 +1078,20 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   equal(ui.state.filters.query, "本月报告姓名");
   ui.root.querySelector('[data-action="monthly-reload"]').click();
   equal(monthlyQueries, 2);
-  equal(modeButton.getAttribute("aria-pressed"), "true");
-  ui.root.querySelector('[data-action="monthly-back"]').click();
+  equal(modeButton.textContent, "返回常规查询");
+  modeButton.click();
   equal(monthlyReturns, 1);
-  equal(modeButton.getAttribute("aria-pressed"), "false");
+  equal(modeButton.textContent, "本月未交作业");
   ok(ui.root.querySelector('[data-scope-menu="camp"]'));
   equal(ui.root.querySelector('input[data-filter="query"]').value, "常规查询姓名");
   equal(ui.state.filters.query, "常规查询姓名");
   modeButton.click();
   ui.update({ loading: true });
+  equal(modeButton.textContent, "返回常规查询");
   modeButton.click();
   equal(monthlyQueries, 3);
   equal(monthlyReturns, 2);
-  equal(modeButton.getAttribute("aria-pressed"), "false");
+  equal(modeButton.textContent, "本月未交作业");
   ok(ui.root.querySelector(".crm-alert-loading-mask").hidden);
   ui.triggerAnchorObserver?.disconnect();
   ui.root.remove();
@@ -1180,7 +1183,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.5.6");
+  equal(manifest.version, "1.5.7");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [
