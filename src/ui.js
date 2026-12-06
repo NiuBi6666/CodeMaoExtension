@@ -637,9 +637,16 @@ export class AlertUI {
     const tools = this.root.querySelector(".crm-alert-monthly-result-tools");
     if (!this.state.loading && !this.state.error && meta.generatedAt && !visible.length) {
       tools.innerHTML = "";
-      target.innerHTML = this.classroomMode
-        ? '<div class="crm-alert-empty"><strong>未找到未提交的作业</strong><span>可以清空搜索，或确认本月课程是否已经结束。</span></div>'
-        : '<div class="crm-alert-empty"><strong>当前筛选没有未完成作业</strong><span>可以切换状态筛选，或确认本月课程是否已经结束。</span></div>';
+      if (this.classroomMode) {
+        const title = !meta.lessonCount ? "未查到本月已结束的课节"
+          : meta.scannedStudentCount === 0 ? "未读取到学员作业记录" : "未找到未提交的作业";
+        const description = !meta.lessonCount ? "仅统计已结束课程，可展开底部的数据提示。"
+          : meta.scannedStudentCount === 0 ? "可以重新查询，或核对 CRM 教学期的课节明细。"
+            : "可以清空搜索，查看当前班级的全部未提交明细。";
+        target.innerHTML = `<div class="crm-alert-empty"><strong>${title}</strong><span>${description}</span></div>`;
+      } else {
+        target.innerHTML = '<div class="crm-alert-empty"><strong>当前筛选没有未完成作业</strong><span>可以切换状态筛选，或确认本月课程是否已经结束。</span></div>';
+      }
     } else if (!meta.generatedAt && !this.state.loading) {
       tools.innerHTML = "";
       target.innerHTML = this.classroomMode

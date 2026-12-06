@@ -821,6 +821,15 @@ test("课堂月报仅显示当前班级的未提交学员和作业", () => {
     const drawer = ui.root.querySelector('[role="dialog"]');
     equal(drawer.getAttribute("aria-hidden"), "false");
     equal(getComputedStyle(drawer).visibility, "visible");
+    ui.update({ monthlyReport: {
+      classCode,
+      meta: { generatedAt: "2026-12-15T03:00:00Z", lessonCount: 0, scannedStudentCount: 0 }
+    } });
+    ok(drawer.querySelector(".crm-alert-empty").textContent.includes("未查到本月已结束的课节"));
+    ui.update({ monthlyReport: {
+      meta: { generatedAt: "2026-12-15T03:00:00Z", lessonCount: 1, scannedStudentCount: 0 }
+    } });
+    ok(drawer.querySelector(".crm-alert-empty").textContent.includes("未读取到学员作业记录"));
     ui.update({
       monthlyReport: {
         classCode,
@@ -1265,13 +1274,20 @@ test("课堂月报只请求当前班级的本月已结束课节并排除拓展",
     },
     listLessons: async (campId, options) => {
       equal(campId, "camp");
-      equal(options.classId, classOption.value);
-      return { lessons: [lesson, { value: "past", endedAt: "2026-11-30T23:59:00+08:00" },
+      equal(options, { endedLessonsOnly: true });
+      return { lessons: [{ ...lesson, phase: "in-progress" }, { value: "past", endedAt: "2026-11-30T23:59:00+08:00" },
         { value: "current", endedAt: "2026-12-06T10:30:00+08:00", phase: "in-progress" }] };
+    },
+    resolveLessonDate: async (options) => {
+      equal(options.classId, classOption.value);
+      if (options.lessonOption.value === lesson.value) return { phase: "ended", startsAt: lesson.endedAt };
+      equal(options.lessonOption.value, "current");
+      return { phase: "in-progress", startsAt: "2026-12-06T09:00:00+08:00" };
     },
     collectClassIssues: async (options) => {
       equal(options.classOption.value, classOption.value);
       equal(options.lessonOptions.map(({ value }) => value), [lesson.value]);
+      equal(options.lessonOptions[0].endedAt, lesson.endedAt);
       return { issues: [baseIssue, { ...baseIssue, studentId: "102", currentClassId: code + "1" }] };
     }
   });
@@ -1310,7 +1326,7 @@ test("课堂月报复用已有 CRM 标签页，跳过未就绪的工作台", asy
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.5.9");
+  equal(manifest.version, "1.6.0");
   equal(manifest.permissions, ["storage", "scripting"]);
   equal(manifest.background, { service_worker: "src/classroom-relay.js", type: "module" });
   equal(manifest.content_scripts.find((script) => script.js.includes("src/classroom-content.js")).matches,

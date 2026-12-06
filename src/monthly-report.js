@@ -38,6 +38,7 @@ export async function resolveCurrentMonthLessons({
   lessons = [],
   campId,
   classId,
+  classOption,
   now = new Date(),
   resolveLessonDate = resolveLessonEndedAt,
   onProgress = () => {}
@@ -47,25 +48,34 @@ export async function resolveCurrentMonthLessons({
   let unresolvedCount = 0;
   const current = parseDate(now);
   if (!current) throw new Error("无法识别当前时间");
+  const monthKey = currentShanghaiMonthKey(current);
   for (const [index, lesson] of lessons.entries()) {
-    if (!lessonCanBeCounted(lesson, current)) continue;
+    const catalogAllowsLesson = lessonCanBeCounted(lesson, current);
+    const catalogEnd = parseDate(lesson.endedAt);
+    const catalogDate = catalogEnd || parseDate(lesson.startsAt);
+    const verifyClassStatus = classOption && (!catalogAllowsLesson || catalogEnd > current)
+      && (!catalogDate || issueMonthKey({ lessonEndedAt: catalogDate }) === monthKey);
+    if (!catalogAllowsLesson && !verifyClassStatus) continue;
     let endedAt = lesson?.endedAt || "";
-    if (!parseDate(endedAt)) {
+    let { phase, startsAt } = lesson;
+    if (verifyClassStatus || !parseDate(endedAt)) {
       onProgress({
         completed: index,
         total: lessons.length,
         label: `正在识别课节日期：${lesson?.label || lesson?.value || index + 1}`
       });
       try {
-        const result = await resolveLessonDate({ campId, classId, lessonOption: lesson });
+        const result = await resolveLessonDate({ campId, classId, lessonOption: lesson, ...(classOption ? { classOption } : {}) });
         if (!lessonCanBeCounted(result, current)) continue;
-        endedAt = result?.endedAt || "";
+        endedAt = result?.endedAt || (result?.phase === "ended" ? result.startsAt : "") || "";
+        phase = result?.phase || "";
+        startsAt = result?.startsAt || (verifyClassStatus ? "" : startsAt);
       } catch (error) {
         warnings.push(`${lesson?.label || lesson?.value || "未知课节"}：${error?.message || "日期读取失败"}`);
       }
     }
     if (!parseDate(endedAt)) unresolvedCount += 1;
-    else resolved.push({ ...lesson, endedAt });
+    else resolved.push({ ...lesson, endedAt, phase, startsAt });
   }
   if (unresolvedCount) warnings.push(`${unresolvedCount} 个课节无法确认结束时间，已跳过`);
   return {
@@ -178,11 +188,12 @@ export async function buildClassMonthlyHomeworkReport({
   }
 
   const { camp, classOption } = selected;
-  const { lessons } = await listLessons(camp.value, { endedLessonsOnly: true, classId: classOption.value });
+  const { lessons } = await listLessons(camp.value, { endedLessonsOnly: true });
   const resolution = await resolveCurrentMonthLessons({
     lessons,
     campId: camp.value,
     classId: classOption.value,
+    classOption,
     now,
     resolveLessonDate,
     onProgress
@@ -205,7 +216,7 @@ export async function buildClassMonthlyHomeworkReport({
     .filter((row) => row.status === "unsubmitted")
     .map((row) => ({ ...row, classId: classOption.value, className: classKey }));
   const warnings = [...resolution.warnings, ...(result.meta?.warnings || [])];
-  if (!resolution.lessons.length) warnings.push(`${monthLabel(monthKey)}没有已结束课节`);
+  if (!resolution.lessons.length) warnings.push(`未查到当前班级在${monthLabel(monthKey)}已结束的课节`);
   return {
     rows,
     meta: {

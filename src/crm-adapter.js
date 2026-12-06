@@ -625,7 +625,7 @@ export async function loadClassCatalog(campId) {
   };
 }
 
-export async function loadLessonCatalog(campId, { endedLessonsOnly = false, classId = "" } = {}) {
+export async function loadLessonCatalog(campId, { endedLessonsOnly = false } = {}) {
   const { bridge, state, teacherId, camps } = await loadCrmContext();
   const selectedCampId = normalizeId(campId);
   const camp = camps.find((item) => item.id === selectedCampId);
@@ -633,10 +633,7 @@ export async function loadLessonCatalog(campId, { endedLessonsOnly = false, clas
   if (!state.templates?.lessons) {
     throw new Error("CRM 课节查询尚未初始化，请刷新工作台后重试");
   }
-  const selectedClassId = normalizeId(classId);
-  const response = await bridge.replay("lessons", {
-    teacherId, campId: camp.id, ...(selectedClassId ? { classId: selectedClassId } : {}), allClasses: !selectedClassId
-  });
+  const response = await bridge.replay("lessons", { teacherId, campId: camp.id, allClasses: true });
   const lessonJobs = extractLessons(response.data).map((lesson) => ({ camp, lesson }));
   const lessons = lessonOptionsFromJobs(lessonJobs, endedLessonsOnly);
   if (!lessons.length) throw new Error("该营期下没有可识别的课节");
@@ -800,16 +797,19 @@ async function fetchStudentPages(bridge, teacherId, camp, lesson, classId = "", 
   const dataUpdatedAt = findDataUpdatedAt(totalData) || findDataUpdatedAt(first.data);
   const explicitEndAt = findLessonEndedAt(first.data, firstPage.records);
   const lessonPhase = lessonPhaseFromRecord(first.data) || lessonPhaseFromRecord(first.data?.data);
+  const lessonStartsAt = firstDate(first.data, LESSON_START_FIELDS)
+    || firstDate(first.data?.data, LESSON_START_FIELDS);
   return {
     records,
     dataUpdatedAt,
     confirmedEndAt: explicitEndAt || findLessonEndedAt(totalData),
     lessonPhase,
+    lessonStartsAt,
     lessonEndedAt: explicitEndAt || inferLessonEndedAt(dataUpdatedAt)
   };
 }
 
-export async function resolveLessonEndedAt({ campId = "", classId = "", lessonOption = null }) {
+export async function resolveLessonEndedAt({ campId = "", classId = "", classOption = null, lessonOption = null }) {
   const context = await loadCrmContext();
   const { bridge, state, teacherId } = context;
   if (!state.templates?.teachSearch) {
@@ -839,10 +839,19 @@ export async function resolveLessonEndedAt({ campId = "", classId = "", lessonOp
   const page = await fetchStudentPages(bridge, teacherId, camp, lesson, selectedClassId, {
     firstPageOnly: true
   });
+  const classKeys = new Set([selectedClassId, classOption?.label, ...(classOption?.aliases || [])]
+    .map(normalizeClassKey).filter(Boolean));
+  const records = classOption
+    ? page.records.filter((record) => classKeys.has(normalizeClassKey(record.currentClassId)))
+    : page.records;
+  const endedRecord = records.find((record) => lessonPhaseFromRecord(record.raw) === "ended");
+  const unfinishedPhase = records.map((record) => lessonPhaseFromRecord(record.raw))
+    .find((phase) => phase === "not-started" || phase === "in-progress");
+  const phase = page.lessonPhase || unfinishedPhase || (endedRecord ? "ended" : "");
   return {
     endedAt: page.confirmedEndAt || "",
-    phase: page.lessonPhase || page.records.map((record) => lessonPhaseFromRecord(record.raw))
-      .find((phase) => phase === "not-started" || phase === "in-progress") || ""
+    startsAt: page.lessonStartsAt || firstDate(endedRecord?.raw, LESSON_START_FIELDS),
+    phase
   };
 }
 
