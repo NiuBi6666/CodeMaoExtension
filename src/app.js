@@ -1,10 +1,8 @@
 import { loadCampCatalog, loadClassCatalog, loadLessonCatalog } from "./crm-adapter.js";
 import {
   clearHomeClassOverride,
-  loadMonthlyReportHistory,
   loadOverrides,
   loadRoster,
-  saveMonthlyReportHistory,
   setHomeClassOverride
 } from "./storage.js";
 import { AlertUI } from "./ui.js";
@@ -16,7 +14,6 @@ const HOMEWORK_CATEGORIES = new Set(["inclass", "homework", "extension"]);
 export async function startApp() {
   let roster = await loadRoster();
   let overrides = await loadOverrides();
-  let monthlyHistory = await loadMonthlyReportHistory();
   let issues = [];
   let meta = {};
   let baseIssues = [];
@@ -28,7 +25,7 @@ export async function startApp() {
   let selection = { campIds: [], classIds: [], lessonIds: [] };
   const classesByCamp = new Map();
   const lessonsByCamp = new Map();
-  let monthlyReport = { active: false, filter: "unsubmitted", rows: [], meta: {}, history: monthlyHistory };
+  let monthlyReport = { active: false, filter: "unsubmitted", rows: [], meta: {} };
 
   const ui = new AlertUI({
     onOpen: async () => {
@@ -45,18 +42,6 @@ export async function startApp() {
     onPromote: promoteHomeClass,
     onRestore: restoreHomeClass,
     onMonthlyReport: () => loadMonthlyReport(),
-    onMonthlyHistoryChange: (index) => {
-      const entry = monthlyHistory[Number(index)];
-      if (!entry || loadingPromise) return;
-      monthlyReport = {
-        active: true,
-        filter: "unsubmitted",
-        rows: entry.rows || [],
-        meta: entry.meta || {},
-        history: monthlyHistory
-      };
-      ui.update({ monthlyReport, error: "", progress: "" });
-    },
     onMonthlyReportClose: () => {
       if (!monthlyReport.active) return;
       requestGeneration += 1;
@@ -72,7 +57,7 @@ export async function startApp() {
   async function loadMonthlyReport() {
     if (loadingPromise) return loadingPromise;
     const generation = requestGeneration;
-    monthlyReport = { active: true, filter: "unsubmitted", rows: [], meta: {}, history: monthlyHistory };
+    monthlyReport = { active: true, filter: "unsubmitted", rows: [], meta: {} };
     ui.update({
       monthlyReport,
       loading: true,
@@ -92,25 +77,16 @@ export async function startApp() {
           }
         });
         if (generation !== requestGeneration) return;
-        try {
-          const history = await saveMonthlyReportHistory(result);
-          if (generation !== requestGeneration) return;
-          monthlyHistory = history;
-        } catch {
-          // The live report remains usable even if local history storage is full.
-        }
-        if (generation !== requestGeneration) return;
         monthlyReport = {
           active: true,
           filter: "unsubmitted",
           rows: result.rows,
-          meta: result.meta,
-          history: monthlyHistory
+          meta: result.meta
         };
         ui.update({ monthlyReport, loading: false, progress: "", error: "" });
       } catch (error) {
         if (generation === requestGeneration) {
-          monthlyReport = { active: true, filter: "unsubmitted", rows: [], meta: {}, history: monthlyHistory };
+          monthlyReport = { active: true, filter: "unsubmitted", rows: [], meta: {} };
           ui.update({
             monthlyReport,
             loading: false,

@@ -608,7 +608,8 @@
   border-color: #d1d5db;
 }
 
-#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-intro {
+#crm-learning-alert-root.is-monthly-report .crm-alert-filters:empty { display: none; }
+#crm-learning-alert-root.is-classroom-report .crm-alert-monthly-intro {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -632,14 +633,11 @@
   font-size: 12px;
   line-height: 16px;
 }
-#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-controls {
-  flex: 1 1 330px;
+#crm-learning-alert-root.is-classroom-report .crm-alert-monthly-controls {
+  flex: 1 1 180px;
   min-width: 0;
-  display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
-  gap: 10px;
 }
-#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-controls :is(input, select) {
+#crm-learning-alert-root.is-classroom-report .crm-alert-monthly-controls input {
   width: 100%;
   min-width: 0;
   height: 36px;
@@ -652,8 +650,8 @@
   font-family: inherit;
   font-size: 13px;
 }
-#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-controls input::placeholder { color: #64748b; opacity: 1; }
-#crm-learning-alert-root.is-monthly-report .crm-alert-monthly-controls :is(input, select):focus {
+#crm-learning-alert-root.is-classroom-report .crm-alert-monthly-controls input::placeholder { color: #64748b; opacity: 1; }
+#crm-learning-alert-root.is-classroom-report .crm-alert-monthly-controls input:focus {
   border-color: var(--crm-alert-blue);
   outline: 2px solid #bfdbfe;
   outline-offset: 1px;
@@ -861,14 +859,9 @@
 }
 
 @media (max-width: 420px) {
-  #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-controls { grid-template-columns: 112px minmax(0, 1fr); }
   #crm-learning-alert-root.is-monthly-report .crm-alert-monthly-caption { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 }
 
-#crm-learning-alert-root.is-classroom-report .crm-alert-monthly-controls {
-  flex-basis: 180px;
-  grid-template-columns: minmax(0, 1fr);
-}
 #crm-learning-alert-root.is-classroom-report .crm-alert-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #crm-learning-alert-root.is-classroom-report .crm-alert-summary__item { padding-inline: 12px; }
 #crm-learning-alert-root.is-classroom-report .crm-alert-student-table { min-width: 490px; }

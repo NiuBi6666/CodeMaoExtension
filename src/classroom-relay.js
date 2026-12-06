@@ -1,21 +1,44 @@
-import { CLASSROOM_REQUEST, CRM_REPORT_REQUEST, classroomClassCode, isClassroomBoard } from "./classroom-context.js";
+import { CLASSROOM_REQUEST, classroomClassCode, isClassroomBoard } from "./classroom-context.js";
 
-async function requestCrmReport(classCode, sourceTab) {
-  const tabs = await chrome.tabs.query({ url: "https://sk-crm.codemao.cn/*" });
-  const priority = (tab) => tab.id === sourceTab.openerTabId ? 0 : tab.windowId === sourceTab.windowId ? 1 : 2;
-  tabs.sort((a, b) => priority(a) - priority(b));
-  for (const tab of tabs) {
-    try {
-      const response = await chrome.tabs.sendMessage(tab.id, { type: CRM_REPORT_REQUEST, classCode });
-      if (typeof response?.ok === "boolean") return response;
-    } catch {
-      // An existing tab may need to be refreshed after the extension is reloaded.
+// Chrome runs this function in the selected CRM tab's isolated extension world.
+async function readReportInCrm(classCode) {
+  if (location.origin !== "https://sk-crm.codemao.cn") return null;
+  try {
+    const { buildClassMonthlyHomeworkReport } = await import(chrome.runtime.getURL("src/monthly-report.js"));
+    const result = await buildClassMonthlyHomeworkReport({ classCode });
+    return { ok: true, result };
+  } catch (error) {
+    const message = error?.message || "读取当前班级作业失败。";
+    if (/无法识别当前教师|未读取到营期|尚未初始化|CRM 页面响应超时/.test(message)) {
+      return { ok: false, needsWorkbarData: true, error: "CRM 工作台还未准备好作业查询数据。请在工作台打开「教学期」，等列表出现后重试。" };
     }
+    return { ok: false, error: message };
   }
-  return { ok: false, error: "请打开并刷新已登录的 CRM 工作台，再点击“重新查询本月”。" };
 }
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+export async function requestCrmReport(classCode, sourceTab, browser = chrome) {
+  const tabs = await browser.tabs.query({ url: "https://sk-crm.codemao.cn/*" });
+  if (!tabs.length) return { ok: false, error: "当前 Chrome 窗口组中未找到 CRM 工作台。请在同一个 Chrome 用户下打开工作台，再重新查询。" };
+  const priority = (tab) => tab.id === sourceTab.openerTabId ? 0 : tab.windowId === sourceTab.windowId ? 1 : 2;
+  tabs.sort((a, b) => priority(a) - priority(b));
+  let unavailable;
+  for (const tab of tabs) {
+    try {
+      const [{ result } = {}] = await browser.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: readReportInCrm,
+        args: [classCode]
+      });
+      if (result?.needsWorkbarData) unavailable = result;
+      else if (typeof result?.ok === "boolean") return result;
+    } catch {
+      // The tab may have navigated or closed while the report was requested.
+    }
+  }
+  return unavailable || { ok: false, error: "课堂弹窗暂时无法访问 CRM 工作台标签页。请确认 Chrome 已允许扩展访问 sk-crm.codemao.cn，再重新查询。" };
+}
+
+globalThis.chrome?.runtime?.onMessage?.addListener((message, sender, sendResponse) => {
   if (message?.type !== CLASSROOM_REQUEST || sender.id !== chrome.runtime.id ||
       sender.frameId !== 0 || !sender.tab || !isClassroomBoard(sender.url)) return;
   const classCode = classroomClassCode(message.classCode);

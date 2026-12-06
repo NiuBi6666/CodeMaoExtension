@@ -240,14 +240,13 @@ export class AlertUI {
       catalog: { camps: [], classes: [], lessons: [] },
       selection: { campId: "", classId: "", lessonIds: [] },
       filters: { type: "all", query: "" },
-      monthlyReport: { active: classroomMode, filter: "unsubmitted", rows: [], meta: {}, history: [] }
+      monthlyReport: { active: classroomMode, filter: "unsubmitted", rows: [], meta: {} }
     };
     this.scopeMenuOpen = "";
     this.scopeDraft = [];
     this.copyFeedback = "";
     this.exportFeedback = "";
     this.queryDraft = "";
-    this.regularQuery = null;
     this.copyFeedbackTimer = null;
     this.exportFeedbackTimer = null;
   }
@@ -374,7 +373,6 @@ export class AlertUI {
   clearLocalSearchConditions() {
     this.state.filters = { type: "all", query: "" };
     this.queryDraft = "";
-    this.regularQuery = null;
     this.scopeMenuOpen = "";
     this.scopeDraft = [];
     this.copyFeedback = "";
@@ -385,15 +383,6 @@ export class AlertUI {
     const catalog = patch.catalog ? { ...this.state.catalog, ...patch.catalog } : this.state.catalog;
     const selection = patch.selection ? { ...this.state.selection, ...patch.selection } : this.state.selection;
     const monthlyReport = patch.monthlyReport ? { ...this.state.monthlyReport, ...patch.monthlyReport } : this.state.monthlyReport;
-    if (monthlyReport.active && !this.state.monthlyReport.active) {
-      this.regularQuery = { draft: this.queryDraft, query: this.state.filters.query };
-      this.queryDraft = "";
-      this.state.filters.query = "";
-    } else if (!monthlyReport.active && this.regularQuery) {
-      this.queryDraft = this.regularQuery.draft;
-      this.state.filters.query = this.regularQuery.query;
-      this.regularQuery = null;
-    }
     this.state = { ...this.state, ...patch, catalog, selection, monthlyReport };
     if (patch.loading) {
       this.scopeMenuOpen = "";
@@ -468,10 +457,6 @@ export class AlertUI {
   }
 
   handleChange(event) {
-    if (event.target.dataset.monthlyHistory !== undefined) {
-      if (event.target.value !== "") this.callbacks.onMonthlyHistoryChange?.(event.target.value);
-      return;
-    }
     if (this.scopeMenuOpen && event.target.dataset.scopeOption !== undefined) {
       const selected = new Set(this.scopeDraft);
       if (event.target.checked) selected.add(event.target.value);
@@ -619,22 +604,17 @@ export class AlertUI {
       ${this.classroomMode ? "" : `<div class="crm-alert-summary__item" data-monthly-metric="unpassed"><span>已提交未通过</span><strong>${meta.unpassedCount || 0}</strong></div>`}
       <div class="crm-alert-summary__item" data-monthly-metric="scanned"><span>${this.classroomMode ? "已查课节" : "已查班级 / 课节"}</span><strong>${this.classroomMode ? "" : `${meta.classCount || 0} / `}${meta.lessonCount || 0}</strong></div>`;
 
-    const historyOptions = (report.history || []).map((entry, index) => {
-      const label = `${entry.meta?.monthLabel || "历史报告"} · ${formatDate(entry.meta?.generatedAt || entry.savedAt)}`;
-      return `<option value="${index}">${escapeHtml(label)}</option>`;
-    }).join("");
     const active = report.filter || "unsubmitted";
     const disabled = this.state.loading ? " disabled" : "";
-    this.root.querySelector(".crm-alert-filters").innerHTML = `
+    this.root.querySelector(".crm-alert-filters").innerHTML = this.classroomMode ? `
       <div class="crm-alert-monthly-intro">
         <div class="crm-alert-monthly-controls">
-          ${this.classroomMode ? "" : `<select data-monthly-history aria-label="选择历史报告"><option value="">最近12次报告</option>${historyOptions}</select>`}
-          <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="${this.classroomMode ? "搜索学员、ID 或课节" : "搜索学员、ID、班级或课节"}" aria-label="搜索本月报告" enterkeyhint="search" />
+          <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员、ID 或课节" aria-label="搜索本月报告" enterkeyhint="search" />
         </div>
         <div class="crm-alert-filter-actions">
           <button type="button" class="is-primary" data-action="monthly-reload"${disabled}>重新查询本月</button>
         </div>
-      </div>`;
+      </div>` : "";
 
     const filterButtons = [["unsubmitted", "未提交"], ["unpassed", "已提交未通过"], ["all", "全部明细"]]
       .map(([value, label]) => `<button type="button" data-monthly-filter="${value}" class="${active === value ? "is-active" : ""}"${disabled}>${label}</button>`)
@@ -662,8 +642,9 @@ export class AlertUI {
         : '<div class="crm-alert-empty"><strong>当前筛选没有未完成作业</strong><span>可以切换状态筛选，或确认本月课程是否已经结束。</span></div>';
     } else if (!meta.generatedAt && !this.state.loading) {
       tools.innerHTML = "";
-      const scope = this.classroomMode ? "当前班级" : "全部在读班级";
-      target.innerHTML = `<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>点击“重新查询本月”读取${scope}。</span></div>`;
+      target.innerHTML = this.classroomMode
+        ? '<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>点击“重新查询本月”读取当前班级。</span></div>'
+        : '<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>返回常规查询后，可再次打开“本月未交作业”发起查询。</span></div>';
     } else {
       const students = groupMonthlyRowsByStudent(visible);
       const idCount = students.filter((student) => student.studentId).length;
@@ -722,7 +703,7 @@ export class AlertUI {
   visibleMonthlyRows() {
     const report = this.state.monthlyReport || {};
     const filter = this.classroomMode ? "unsubmitted" : report.filter || "unsubmitted";
-    const terms = String(this.state.filters.query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const terms = this.classroomMode ? this.state.filters.query.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
     return this.monthlyReportRows().filter((row) => {
       if (filter !== "all" && row.status !== filter) return false;
       if (!terms.length) return true;

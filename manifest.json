@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CRM作业助手",
-  "version": "1.5.8",
+  "version": "1.5.9",
   "description": "在深空 CRM 中按营期、班级和课程查看学员作业明细与异常统计。",
   "icons": {
     "16": "icons/icon16.png",
@@ -9,7 +9,7 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["storage"],
+  "permissions": ["storage", "scripting"],
   "background": {
     "service_worker": "src/classroom-relay.js",
     "type": "module"

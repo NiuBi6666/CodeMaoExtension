@@ -1,5 +1,4 @@
 export const CLASSROOM_REQUEST = "crm-alert:classroom-monthly-report";
-export const CRM_REPORT_REQUEST = "crm-alert:classroom-monthly-report-from-crm";
 
 export function classroomClassCode(value) {
   const code = String(value ?? "").trim().toUpperCase().replace(/[‐‑–—−]/g, "-");
