@@ -41,7 +41,7 @@ const ATTENDANCE_ISSUES = [
 ];
 const EMPTY_TABLE_CELL = '<span class="crm-alert-cell-empty">--</span>';
 const STUDENT_TABLE_HEADER = `
-  <colgroup><col class="crm-alert-student-column"><col class="crm-alert-attendance-column"><col span="2"></colgroup>
+  <colgroup><col class="crm-alert-student-column"><col class="crm-alert-lesson-column" span="3"></colgroup>
   <thead><tr><th scope="col">学生信息</th><th scope="col">调课/旷课课节</th><th scope="col">课中作业</th><th scope="col">课后作业</th></tr></thead>`;
 const CLASSROOM_TABLE_HEADER = `
   <colgroup><col class="crm-alert-student-column"><col span="2"></colgroup>
@@ -664,7 +664,7 @@ export class AlertUI {
         ${this.renderResultActions(`复制去重 ID（${idCount}）`)}`;
       target.innerHTML = `
         <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="本月作业明细表" tabindex="0">
-          <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table">
+          <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table${this.classroomMode ? "" : " crm-alert-four-column-table"}">
             ${this.classroomMode ? CLASSROOM_TABLE_HEADER : STUDENT_TABLE_HEADER}
             <tbody>${students.map((student) => this.renderMonthlyRow(student)).join("")}</tbody>
           </table>
@@ -879,7 +879,7 @@ export class AlertUI {
       ${this.renderResultActions(`复制当前结果 ID（${uniqueStudentIds(visible).length}）`)}`;
     target.innerHTML = `
       <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="作业明细表" tabindex="0">
-        <table class="crm-alert-table crm-alert-student-table">
+        <table class="crm-alert-table crm-alert-student-table crm-alert-four-column-table">
           ${STUDENT_TABLE_HEADER}
           <tbody>${students.map((student) => this.renderStudentRow(student)).join("")}</tbody>
         </table>
@@ -949,7 +949,8 @@ export class AlertUI {
     const { camp, className } = issue.className
       ? { camp: issue.campName, className: issue.className } : this.issueLocation(issue);
     const location = [camp, className].filter(Boolean).join(" / ");
-    return this.renderLessonDetails(issue, location, badges.length ? `<div class="crm-alert-lesson-badges">${badges.join("")}</div>` : "");
+    const tooltip = [issue.lessonName, location].filter(Boolean).join(" · ");
+    return this.renderLessonDetails(issue, tooltip, badges.length ? `<div class="crm-alert-lesson-badges">${badges.join("")}</div>` : "");
   }
 
   renderLessonDetails(lesson, location, content) {

@@ -766,9 +766,20 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
     equal(getComputedStyle(header).position, "sticky");
     equal(getComputedStyle(header).textAlign, "left");
     equal(getComputedStyle(header).backgroundColor, "rgb(250, 250, 250)");
-    equal(getComputedStyle(cells[0]).verticalAlign, "middle");
+    ok([...cells].every((cell) => getComputedStyle(cell).verticalAlign === "top"));
     equal([getComputedStyle(cells[0]).paddingTop, getComputedStyle(cells[0]).paddingLeft], ["14px", "16px"]);
-    equal(Math.round(header.getBoundingClientRect().width), 132);
+    equal([...table.tHead.rows[0].cells].map((cell) =>
+      Math.round(cell.getBoundingClientRect().width / table.getBoundingClientRect().width * 100)), [16, 28, 28, 28]);
+    const attendanceHeading = cells[1].querySelector(".crm-alert-monthly-lesson-heading");
+    const attendanceName = attendanceHeading.querySelector("strong");
+    const attendanceDate = attendanceHeading.querySelector("time");
+    equal(getComputedStyle(attendanceHeading).flexWrap, "nowrap");
+    equal(getComputedStyle(attendanceHeading).columnGap, "8px");
+    equal(getComputedStyle(attendanceName).textOverflow, "ellipsis");
+    equal(getComputedStyle(attendanceDate).flexShrink, "0");
+    ok(Math.abs(attendanceName.getBoundingClientRect().top - attendanceDate.getBoundingClientRect().top) < 6);
+    ok(attendanceHeading.parentElement.title.includes(attendanceName.textContent));
+    equal(getComputedStyle(attendanceHeading.nextElementSibling).marginTop, "6px");
     equal(region.scrollWidth > region.clientWidth, compact && region.clientWidth < 690);
     const drawer = ui.root.querySelector(".crm-alert-drawer");
     const notes = drawer.querySelector(".crm-alert-notes");
@@ -1034,10 +1045,9 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   equal([nameStyle.fontSize, nameStyle.fontWeight, nameStyle.color, nameStyle.lineHeight], ["14px", "500", "rgb(17, 24, 39)", "20px"]);
   const idStyle = getComputedStyle(row.cells[0].querySelector(".crm-alert-student-id"));
   equal([idStyle.fontSize, idStyle.color, idStyle.marginTop], ["12px", "rgb(107, 114, 128)", "4px"]);
-  const columnWidths = [...table.tHead.rows[0].cells].map((cell) => cell.getBoundingClientRect().width);
-  equal(Math.round(columnWidths[0]), 132);
-  equal(Math.round(columnWidths[1]), 128);
-  ok(Math.abs(columnWidths[2] - columnWidths[3]) <= 1);
+  equal([...table.tHead.rows[0].cells].map((cell) =>
+    Math.round(cell.getBoundingClientRect().width / table.getBoundingClientRect().width * 100)), [16, 28, 28, 28]);
+  equal(getComputedStyle(row.cells[1].querySelector(".crm-alert-monthly-lesson-heading")).flexWrap, "nowrap");
   const cellStyle = getComputedStyle(row.cells[0]);
   equal([cellStyle.paddingTop, cellStyle.paddingRight, cellStyle.paddingBottom, cellStyle.paddingLeft], ["14px", "16px", "14px", "16px"]);
   equal(getComputedStyle(table).tableLayout, "fixed");
@@ -1062,12 +1072,12 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   // The CRM can load its own table styles after the extension.
   const hostStyle = document.createElement("style");
   hostStyle.textContent = `
-    .crm-alert-monthly-table th, .crm-alert-monthly-table td { text-align: center; vertical-align: top; }
+    .crm-alert-monthly-table th, .crm-alert-monthly-table td { text-align: center; vertical-align: middle; }
   `;
   document.head.append(hostStyle);
   try {
     for (const cell of [...table.tHead.rows[0].cells, ...row.cells]) {
-      equal([getComputedStyle(cell).textAlign, getComputedStyle(cell).verticalAlign], ["left", "middle"]);
+      equal([getComputedStyle(cell).textAlign, getComputedStyle(cell).verticalAlign], ["left", "top"]);
     }
   } finally {
     hostStyle.remove();
@@ -1351,7 +1361,7 @@ test("课堂月报复用已有 CRM 标签页，跳过未就绪的工作台", asy
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.6.1");
+  equal(manifest.version, "1.6.2");
   equal(manifest.permissions, ["storage", "scripting"]);
   equal(manifest.background, { service_worker: "src/classroom-relay.js", type: "module" });
   equal(manifest.content_scripts.find((script) => script.js.includes("src/classroom-content.js")).matches,
