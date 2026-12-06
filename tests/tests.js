@@ -779,10 +779,18 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
 });
 
 test("本月报告按学生合并课节与题型并保留状态筛选", () => {
+  let monthlyQueries = 0;
+  let monthlyReturns = 0;
   const ui = new AlertUI({
     onOpen: () => ui.open(),
-    onMonthlyReport: () => undefined,
-    onMonthlyReportClose: () => undefined
+    onMonthlyReport: () => {
+      monthlyQueries += 1;
+      ui.update({ monthlyReport: { active: true } });
+    },
+    onMonthlyReportClose: () => {
+      monthlyReturns += 1;
+      ui.update({ monthlyReport: { active: false }, loading: false });
+    }
   });
   const firstStudent = {
     studentId: "1001",
@@ -809,6 +817,12 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
     total: 2
   };
   ui.mount();
+  ui.queryDraft = "常规查询姓名";
+  ui.commitQueryFilter();
+  const modeButton = ui.root.querySelector('.crm-alert-header [data-action="monthly-report"]');
+  modeButton.click();
+  equal(monthlyQueries, 1);
+  equal(ui.root.querySelector('input[data-filter="query"]').value, "");
   ui.update({
     monthlyReport: {
       active: true,
@@ -989,7 +1003,6 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
     equal([number.fontSize, number.fontWeight], ["22px", "700"]);
     equal(style.flexDirection, "row");
   }
-  const modeButton = ui.root.querySelector('.crm-alert-header [data-action="monthly-report"]');
   equal(modeButton.getAttribute("aria-pressed"), "true");
   equal(getComputedStyle(modeButton).backgroundColor, "rgb(239, 246, 255)");
   for (const button of ui.root.querySelectorAll(".crm-alert-header button, .crm-alert-filters button, .crm-alert-segments button")) {
@@ -1056,8 +1069,27 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   const unpassedBadge = firstStudentRow.querySelector(".crm-alert-monthly-status--unpassed");
   equal(unpassedBadge.textContent, "已提交未通过");
   equal(getComputedStyle(unpassedBadge).backgroundColor, "rgb(255, 247, 237)");
-  ui.update({ monthlyReport: { active: false } });
+  const monthlyQuery = ui.root.querySelector('input[data-filter="query"]');
+  monthlyQuery.value = "本月报告姓名";
+  monthlyQuery.dispatchEvent(new Event("input", { bubbles: true }));
+  monthlyQuery.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  equal(ui.state.filters.query, "本月报告姓名");
+  ui.root.querySelector('[data-action="monthly-reload"]').click();
+  equal(monthlyQueries, 2);
+  equal(modeButton.getAttribute("aria-pressed"), "true");
+  ui.root.querySelector('[data-action="monthly-back"]').click();
+  equal(monthlyReturns, 1);
   equal(modeButton.getAttribute("aria-pressed"), "false");
+  ok(ui.root.querySelector('[data-scope-menu="camp"]'));
+  equal(ui.root.querySelector('input[data-filter="query"]').value, "常规查询姓名");
+  equal(ui.state.filters.query, "常规查询姓名");
+  modeButton.click();
+  ui.update({ loading: true });
+  modeButton.click();
+  equal(monthlyQueries, 3);
+  equal(monthlyReturns, 2);
+  equal(modeButton.getAttribute("aria-pressed"), "false");
+  ok(ui.root.querySelector(".crm-alert-loading-mask").hidden);
   ui.triggerAnchorObserver?.disconnect();
   ui.root.remove();
 });
@@ -1148,7 +1180,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.5.5");
+  equal(manifest.version, "1.5.6");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [

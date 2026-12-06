@@ -243,6 +243,7 @@ export class AlertUI {
     this.copyFeedback = "";
     this.exportFeedback = "";
     this.queryDraft = "";
+    this.regularQuery = null;
     this.copyFeedbackTimer = null;
     this.exportFeedbackTimer = null;
   }
@@ -362,6 +363,7 @@ export class AlertUI {
   clearLocalSearchConditions() {
     this.state.filters = { type: "all", query: "" };
     this.queryDraft = "";
+    this.regularQuery = null;
     this.scopeMenuOpen = "";
     this.scopeDraft = [];
     this.copyFeedback = "";
@@ -372,6 +374,15 @@ export class AlertUI {
     const catalog = patch.catalog ? { ...this.state.catalog, ...patch.catalog } : this.state.catalog;
     const selection = patch.selection ? { ...this.state.selection, ...patch.selection } : this.state.selection;
     const monthlyReport = patch.monthlyReport ? { ...this.state.monthlyReport, ...patch.monthlyReport } : this.state.monthlyReport;
+    if (monthlyReport.active && !this.state.monthlyReport.active) {
+      this.regularQuery = { draft: this.queryDraft, query: this.state.filters.query };
+      this.queryDraft = "";
+      this.state.filters.query = "";
+    } else if (!monthlyReport.active && this.regularQuery) {
+      this.queryDraft = this.regularQuery.draft;
+      this.state.filters.query = this.regularQuery.query;
+      this.regularQuery = null;
+    }
     this.state = { ...this.state, ...patch, catalog, selection, monthlyReport };
     if (patch.loading) {
       this.scopeMenuOpen = "";
@@ -384,6 +395,11 @@ export class AlertUI {
     const button = event.target.closest("button[data-action], button[data-filter-type], button[data-monthly-filter], button[data-row-action], button[data-copy-ids], button[data-export-excel], button[data-scope-menu], button[data-scope-clear], button[data-scope-apply]");
     if (!button) return;
     if (button.dataset.action === "monthly-report") {
+      if (this.state.monthlyReport.active) this.callbacks.onMonthlyReportClose?.();
+      else this.callbacks.onMonthlyReport?.();
+      return;
+    }
+    if (button.dataset.action === "monthly-reload") {
       this.callbacks.onMonthlyReport?.();
       return;
     }
@@ -607,7 +623,7 @@ export class AlertUI {
         </div>
         <div class="crm-alert-filter-actions">
           <button type="button" data-action="monthly-back"${disabled}>返回常规查询</button>
-          <button type="button" class="is-primary" data-action="monthly-report"${disabled}>重新查询本月</button>
+          <button type="button" class="is-primary" data-action="monthly-reload"${disabled}>重新查询本月</button>
         </div>
       </div>`;
 

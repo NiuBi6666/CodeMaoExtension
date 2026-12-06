@@ -58,9 +58,12 @@ export async function startApp() {
       ui.update({ monthlyReport, error: "", progress: "" });
     },
     onMonthlyReportClose: () => {
-      if (loadingPromise) return;
+      if (!monthlyReport.active) return;
+      requestGeneration += 1;
+      loadingPromise = null;
       monthlyReport = { ...monthlyReport, active: false };
-      ui.update({ monthlyReport, error: "", progress: "" });
+      ui.update({ monthlyReport, loading: false, error: "", progress: "" });
+      if (!catalog.camps.length) return loadCamps();
     }
   });
   ui.mount();
@@ -90,10 +93,13 @@ export async function startApp() {
         });
         if (generation !== requestGeneration) return;
         try {
-          monthlyHistory = await saveMonthlyReportHistory(result);
+          const history = await saveMonthlyReportHistory(result);
+          if (generation !== requestGeneration) return;
+          monthlyHistory = history;
         } catch {
           // The live report remains usable even if local history storage is full.
         }
+        if (generation !== requestGeneration) return;
         monthlyReport = {
           active: true,
           filter: "unsubmitted",
