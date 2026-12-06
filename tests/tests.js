@@ -1046,8 +1046,11 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   ok(ui.root.textContent.includes("测试学员"));
   equal(ui.visibleMonthlyRows().map((row) => row.studentId), ["1001", "1001", "1001"]);
   const monthlyFilters = ui.root.querySelector(".crm-alert-filters");
-  equal(monthlyFilters.children.length, 1);
-  equal(monthlyFilters.querySelector("[data-include-extension]").checked, false);
+  equal(monthlyFilters.children.length, 0);
+  equal(getComputedStyle(monthlyFilters).display, "none");
+  const extensionOption = ui.root.querySelector(".crm-alert-segments [data-include-extension]");
+  equal(extensionOption.checked, false);
+  equal(extensionOption.closest("label").previousElementSibling.dataset.monthlyFilter, "all");
   ui.open();
   const table = ui.root.querySelector(".crm-alert-monthly-table");
   const header = table.querySelector("th");
@@ -1418,7 +1421,7 @@ test("课堂月报复用已有 CRM 标签页，跳过未就绪的工作台", asy
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.6.5");
+  equal(manifest.version, "1.6.6");
   equal(manifest.permissions, ["storage", "scripting"]);
   equal(manifest.background, { service_worker: "src/classroom-relay.js", type: "module" });
   equal(manifest.content_scripts.find((script) => script.js.includes("src/classroom-content.js")).matches,

@@ -628,13 +628,16 @@ export class AlertUI {
           ${this.renderExtensionOption(report.includeExtension)}
           <button type="button" class="is-primary" data-action="monthly-reload"${disabled}>重新查询本月</button>
         </div>
-      </div>` : this.renderExtensionOption(report.includeExtension);
+      </div>` : "";
 
     const filterButtons = [["unsubmitted", "未提交"], ["unpassed", "已提交未通过"], ["all", "全部明细"]]
       .map(([value, label]) => `<button type="button" data-monthly-filter="${value}" class="${active === value ? "is-active" : ""}"${disabled}>${label}</button>`)
       .join("");
     this.root.querySelector(".crm-alert-segments").innerHTML = `
-      ${this.classroomMode ? "" : `<div class="crm-alert-segment-buttons">${filterButtons}</div>`}
+      ${this.classroomMode ? "" : `<div class="crm-alert-segment-buttons">
+        ${filterButtons}
+        ${this.renderExtensionOption(report.includeExtension)}
+      </div>`}
       <div class="crm-alert-result-heading crm-alert-monthly-result-tools"></div>`;
 
     this.renderMonthlyResults();
