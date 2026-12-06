@@ -691,7 +691,8 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
           currentClassId: "a",
           lessonName: "P71-递归算法（二）",
           lessonEndedAt: "2026-12-03T10:00:00+08:00",
-          issueTypes: ["homework", "absence"],
+          issueTypes: ["homework", "absence", "extension"],
+          incompleteExtensions: [{ type: "OJ题", submitted: 0, passed: 0, total: 2 }],
           incompleteHomework: [{ type: "OJ题", submitted: 2, passed: 1, total: 3 }]
         },
         {
@@ -700,7 +701,7 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
           studentName: "小明",
           lessonName: "P72-综合练习（一）",
           lessonEndedAt: "2026-12-04T10:00:00+08:00",
-          issueTypes: ["inclass"],
+          issueTypes: ["inclass", "transfer"],
           incompleteInClassHomework: [
             { type: "客观题", submitted: 1, passed: 1, total: 2 },
             { type: "OJ题", submitted: 0, passed: 0, total: 3 }
@@ -713,31 +714,34 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
     const rows = table.querySelectorAll("tbody tr");
     equal(rows.length, 1);
     const cells = rows[0].querySelectorAll("td");
-    equal(cells.length, 5);
+    equal(cells.length, 4);
     equal(cells[0].querySelector("strong").textContent, "小明");
     equal(cells[0].querySelector("small").textContent, "100");
-    equal(cells[1].querySelector("strong").textContent, "P72-综合练习（一）");
-    equal([...cells[1].querySelectorAll(".crm-alert-monthly-work-type")].map((label) => label.textContent), ["客观题", "OJ"]);
-    equal([...cells[1].querySelectorAll(".crm-alert-monthly-progress")].map((progress) => progress.textContent.trim()), ["1/2", "0/3"]);
-    equal(getComputedStyle(cells[1].querySelector(".is-zero")).color, "rgb(239, 68, 68)");
-    equal(getComputedStyle(cells[1].querySelector(".is-partial")).color, "rgb(245, 158, 11)");
-    equal(cells[1].querySelector("time").textContent, "12/04");
-    equal(cells[2].querySelector("strong").textContent, "P71-递归算法（二）");
-    const lesson = cells[2].querySelector(".crm-alert-lesson-issue");
+    equal(cells[1].querySelector(".crm-alert-lesson-badge--transfer").textContent, "已调课");
+    equal(cells[1].querySelector(".crm-alert-lesson-badge--absence").textContent, "旷课");
+    equal(cells[2].querySelector("strong").textContent, "P72-综合练习（一）");
+    equal([...cells[2].querySelectorAll(".crm-alert-monthly-work-type")].map((label) => label.textContent), ["客观题", "OJ"]);
+    equal([...cells[2].querySelectorAll(".crm-alert-monthly-progress")].map((progress) => progress.textContent.trim()), ["1/2", "0/3"]);
+    equal(getComputedStyle(cells[2].querySelector(".is-zero")).color, "rgb(239, 68, 68)");
+    equal(getComputedStyle(cells[2].querySelector(".is-partial")).color, "rgb(245, 158, 11)");
+    equal(cells[2].querySelector("time").textContent, "12/04");
+    const lesson = cells[3].querySelector(".crm-alert-lesson-issue");
+    equal(lesson.querySelector("strong").textContent, "P71-递归算法（二）");
     ok(lesson.title.includes("测试营期 / 测试班"));
     equal(lesson.querySelector("time").textContent, "12/03");
     ok(!lesson.textContent.includes("测试营期"));
-    equal(cells[2].querySelector(".crm-alert-monthly-work-type").textContent, "OJ");
-    equal([...cells[2].querySelector(".crm-alert-monthly-progress").children].map((part) => part.textContent).join(" "), "完成 2/3 · 通过 1/3");
-    equal(cells[3].querySelector(".crm-alert-cell-empty").textContent, "--");
-    equal(cells[4].querySelector(".crm-alert-lesson-badge--absence").textContent, "旷课");
+    equal(lesson.querySelector(".crm-alert-monthly-work-type").textContent, "OJ");
+    equal([...lesson.querySelector(".crm-alert-monthly-progress").children].map((part) => part.textContent).join(" "), "完成 2/3 · 通过 1/3");
+    const extension = cells[3].querySelector(".crm-alert-after-class-extension");
+    equal(extension.querySelector(".crm-alert-lesson-badge").textContent, "课后拓展");
+    equal(extension.querySelector(".crm-alert-monthly-progress").textContent.trim(), "0/2");
 
     const header = table.querySelector("th");
     const region = table.closest(".crm-alert-student-table-wrap");
     const compact = matchMedia("(max-width: 720px)").matches;
     const scrollport = compact ? region : table.closest(".crm-alert-body");
     equal(header.textContent, "学生信息");
-    equal([...table.querySelectorAll("th")].map((cell) => cell.textContent), ["学生信息", "课中作业", "课后作业", "课后拓展", "旷课 / 调课课节"]);
+    equal([...table.querySelectorAll("th")].map((cell) => cell.textContent), ["学生信息", "调课/旷课课节", "课中作业", "课后作业"]);
     equal(getComputedStyle(header).position, "sticky");
     equal(getComputedStyle(header).textAlign, "left");
     equal(getComputedStyle(header).backgroundColor, "rgb(250, 250, 250)");
@@ -763,9 +767,10 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
     equal(getComputedStyle(filters.querySelector('input[data-filter="query"]')).height, "36px");
     equal(getComputedStyle(ui.root.querySelector(".crm-alert-summary__item")).flexDirection, "row");
     if (compact && region.scrollWidth > region.clientWidth) {
-      region.scrollLeft = 60;
+      const offset = Math.min(60, region.scrollWidth - region.clientWidth);
+      region.scrollLeft = offset;
       ui.renderActiveResults();
-      equal(ui.root.querySelector(".crm-alert-student-table-wrap").scrollLeft, 60);
+      equal(ui.root.querySelector(".crm-alert-student-table-wrap").scrollLeft, offset);
     }
   } finally {
     ui.triggerAnchorObserver?.disconnect();
@@ -878,24 +883,26 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   const header = table.querySelector("th");
   const row = table.tBodies[0].rows[0];
   equal(table.tBodies[0].rows.length, 1);
-  equal(row.cells.length, 3);
+  equal(row.cells.length, 4);
   equal(row.cells[0].querySelector("strong").textContent, "测试学员");
   equal(row.cells[0].querySelector(".crm-alert-student-id").textContent, "1001");
-  equal(row.cells[1].querySelector(".crm-alert-lesson-issue strong").textContent, "P2-综合练习");
-  equal(row.cells[2].querySelectorAll(".crm-alert-lesson-issue").length, 1);
-  equal(row.cells[2].querySelector(".crm-alert-lesson-issue strong").textContent, "P1-基础练习");
-  const lesson = row.cells[2].querySelector(".crm-alert-lesson-issue");
+  equal(row.cells[1].textContent, "--");
+  equal(row.cells[1].title, "本月报告仅统计作业");
+  equal(row.cells[2].querySelector(".crm-alert-lesson-issue strong").textContent, "P2-综合练习");
+  equal(row.cells[3].querySelectorAll(".crm-alert-lesson-issue").length, 1);
+  equal(row.cells[3].querySelector(".crm-alert-lesson-issue strong").textContent, "P1-基础练习");
+  const lesson = row.cells[3].querySelector(".crm-alert-lesson-issue");
   equal(lesson.querySelector("time").textContent, "12/03");
   ok(lesson.title.includes("测试营期 / A班"));
   ok(lesson.title.includes("12/03 10:00"));
   ok(!lesson.textContent.includes("测试营期"));
   ok(!lesson.textContent.includes("A班"));
   ok(!lesson.textContent.includes("10:00"));
-  const badges = [...row.cells[2].querySelectorAll(".crm-alert-monthly-work-type")].map((badge) => badge.textContent);
+  const badges = [...row.cells[3].querySelectorAll(".crm-alert-monthly-work-type")].map((badge) => badge.textContent);
   ok(badges.some((label) => label.includes("OJ")));
   ok(badges.some((label) => label.includes("客观题")));
-  ok(row.cells[2].textContent.includes("0/2"));
-  equal([...table.querySelectorAll("th")].map((cell) => cell.textContent), ["学生信息", "课中作业", "课后作业"]);
+  ok(row.cells[3].textContent.includes("0/2"));
+  equal([...table.querySelectorAll("th")].map((cell) => cell.textContent), ["学生信息", "调课/旷课课节", "课中作业", "课后作业"]);
   const headerStyle = getComputedStyle(header);
   equal([headerStyle.position, headerStyle.top], ["sticky", "0px"]);
   equal([headerStyle.paddingTop, headerStyle.paddingLeft, headerStyle.backgroundColor], ["12px", "16px", "rgb(250, 250, 250)"]);
@@ -906,10 +913,10 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   equal([nameStyle.fontSize, nameStyle.fontWeight, nameStyle.color, nameStyle.lineHeight], ["14px", "500", "rgb(17, 24, 39)", "20px"]);
   const idStyle = getComputedStyle(row.cells[0].querySelector(".crm-alert-student-id"));
   equal([idStyle.fontSize, idStyle.color, idStyle.marginTop], ["12px", "rgb(107, 114, 128)", "4px"]);
-  const columnShares = [...table.tHead.rows[0].cells].map((cell) => (
-    Math.round(cell.getBoundingClientRect().width / table.getBoundingClientRect().width * 100)
-  ));
-  equal(columnShares, [18, 41, 41]);
+  const columnWidths = [...table.tHead.rows[0].cells].map((cell) => cell.getBoundingClientRect().width);
+  equal(Math.round(columnWidths[0]), 132);
+  equal(Math.round(columnWidths[1]), 128);
+  ok(Math.abs(columnWidths[2] - columnWidths[3]) <= 1);
   const cellStyle = getComputedStyle(row.cells[0]);
   equal([cellStyle.paddingTop, cellStyle.paddingRight, cellStyle.paddingBottom, cellStyle.paddingLeft], ["14px", "16px", "14px", "16px"]);
   equal(getComputedStyle(table).tableLayout, "fixed");
@@ -995,25 +1002,25 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
     equal(button.querySelector(".crm-alert-action-icon").getAttribute("aria-hidden"), "true");
   }
 
-  const lessonHeading = row.cells[2].querySelector(".crm-alert-monthly-lesson-heading");
+  const lessonHeading = row.cells[3].querySelector(".crm-alert-monthly-lesson-heading");
   const lessonNameStyle = getComputedStyle(lessonHeading.querySelector("strong"));
   equal([lessonNameStyle.fontSize, lessonNameStyle.fontWeight, lessonNameStyle.color], ["14px", "500", "rgb(31, 41, 55)"]);
   const lessonDateStyle = getComputedStyle(lessonHeading.querySelector("time"));
   equal([lessonDateStyle.fontSize, lessonDateStyle.color, getComputedStyle(lessonHeading).columnGap], ["12px", "rgb(156, 163, 175)", "8px"]);
-  const workType = row.cells[2].querySelector(".crm-alert-monthly-work-type");
+  const workType = row.cells[3].querySelector(".crm-alert-monthly-work-type");
   equal(workType.textContent, "OJ");
   const workTypeStyle = getComputedStyle(workType);
   equal([workTypeStyle.fontSize, workTypeStyle.color], ["12px", "rgb(107, 114, 128)"]);
   equal(getComputedStyle(workType.parentElement).marginTop, "6px");
   equal(table.querySelector(".crm-alert-monthly-status--unsubmitted"), null);
-  const progress = row.cells[2].querySelector(".crm-alert-monthly-progress");
+  const progress = row.cells[3].querySelector(".crm-alert-monthly-progress");
   equal(progress.textContent.trim(), "0/2");
   const zeroProgress = progress.querySelector("span");
   ok(zeroProgress.classList.contains("is-zero"));
   const zeroStyle = getComputedStyle(zeroProgress);
   equal([zeroStyle.fontSize, zeroStyle.fontWeight], ["13px", "700"]);
   ok(zeroStyle.fontFamily.includes("monospace"));
-  const partialProgress = row.cells[1].querySelector(".crm-alert-monthly-progress");
+  const partialProgress = row.cells[2].querySelector(".crm-alert-monthly-progress");
   equal([...partialProgress.children].map((part) => part.textContent).join(" "), "完成 2/3 · 通过 1/3");
   equal(partialProgress.querySelectorAll(".is-partial").length, 2);
   equal(getComputedStyle(partialProgress.querySelector(".is-partial")).color, "rgb(245, 158, 11)");
@@ -1042,7 +1049,7 @@ test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   const allRows = [...ui.root.querySelectorAll(".crm-alert-monthly-table tbody tr")];
   equal(allRows.map((item) => item.querySelector(".crm-alert-student-id").textContent).sort(), ["1001", "1002"]);
   const firstStudentRow = allRows.find((item) => item.querySelector(".crm-alert-student-id").textContent === "1001");
-  equal([...firstStudentRow.cells[1].querySelectorAll(".crm-alert-lesson-issue strong")].map((lesson) => lesson.textContent), ["P2-综合练习", "P1-基础练习"]);
+  equal([...firstStudentRow.cells[2].querySelectorAll(".crm-alert-lesson-issue strong")].map((lesson) => lesson.textContent), ["P2-综合练习", "P1-基础练习"]);
   const unsubmittedBadge = firstStudentRow.querySelector(".crm-alert-monthly-status--unsubmitted");
   equal(unsubmittedBadge.textContent, "未提交");
   equal(getComputedStyle(unsubmittedBadge).backgroundColor, "rgb(254, 242, 242)");
@@ -1141,7 +1148,7 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.5.4");
+  equal(manifest.version, "1.5.5");
   equal(manifest.permissions, ["storage"]);
   ok(!("background" in manifest));
   equal(manifest.host_permissions, [

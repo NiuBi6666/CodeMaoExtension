@@ -40,6 +40,9 @@ const ATTENDANCE_ISSUES = [
   ["mismatch", "调课待确认"]
 ];
 const EMPTY_TABLE_CELL = '<span class="crm-alert-cell-empty">--</span>';
+const STUDENT_TABLE_HEADER = `
+  <colgroup><col class="crm-alert-student-column"><col class="crm-alert-attendance-column"><col span="2"></colgroup>
+  <thead><tr><th scope="col">学生信息</th><th scope="col">调课/旷课课节</th><th scope="col">课中作业</th><th scope="col">课后作业</th></tr></thead>`;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -642,8 +645,7 @@ export class AlertUI {
       target.innerHTML = `
         <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="本月作业明细表" tabindex="0">
           <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table">
-            <colgroup><col class="crm-alert-student-column"><col span="2"></colgroup>
-            <thead><tr><th scope="col">学生信息</th><th scope="col">课中作业</th><th scope="col">课后作业</th></tr></thead>
+            ${STUDENT_TABLE_HEADER}
             <tbody>${students.map((student) => this.renderMonthlyRow(student)).join("")}</tbody>
           </table>
         </div>`;
@@ -653,6 +655,7 @@ export class AlertUI {
   renderMonthlyRow(student) {
     return `<tr>
       ${this.renderStudentInfo(student)}
+      <td title="本月报告仅统计作业">${EMPTY_TABLE_CELL}</td>
       <td>${this.renderMonthlyLessons(student.inclass) || EMPTY_TABLE_CELL}</td>
       <td>${this.renderMonthlyLessons(student.homework) || EMPTY_TABLE_CELL}</td>
     </tr>`;
@@ -851,8 +854,7 @@ export class AlertUI {
     target.innerHTML = `
       <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="作业明细表" tabindex="0">
         <table class="crm-alert-table crm-alert-student-table">
-          <colgroup><col class="crm-alert-student-column"><col span="4"></colgroup>
-          <thead><tr><th scope="col">学生信息</th><th scope="col">课中作业</th><th scope="col">课后作业</th><th scope="col">课后拓展</th><th scope="col">旷课 / 调课课节</th></tr></thead>
+          ${STUDENT_TABLE_HEADER}
           <tbody>${students.map((student) => this.renderStudentRow(student)).join("")}</tbody>
         </table>
       </div>`;
@@ -873,12 +875,16 @@ export class AlertUI {
   }
 
   renderStudentRow(student) {
+    const homework = this.renderHomeworkLessons(student.homework, "homework");
+    const extension = student.extension.length ? `<div class="crm-alert-after-class-extension">
+      <span class="crm-alert-lesson-badge">课后拓展</span>
+      ${this.renderHomeworkLessons(student.extension, "extension")}
+    </div>` : "";
     return `<tr>
       ${this.renderStudentInfo(student)}
-      <td>${this.renderHomeworkLessons(student.inclass, "inclass") || EMPTY_TABLE_CELL}</td>
-      <td>${this.renderHomeworkLessons(student.homework, "homework") || EMPTY_TABLE_CELL}</td>
-      <td>${this.renderHomeworkLessons(student.extension, "extension") || EMPTY_TABLE_CELL}</td>
       <td>${this.renderOtherLessons(student.other) || EMPTY_TABLE_CELL}</td>
+      <td>${this.renderHomeworkLessons(student.inclass, "inclass") || EMPTY_TABLE_CELL}</td>
+      <td>${homework + extension || EMPTY_TABLE_CELL}</td>
     </tr>`;
   }
 
