@@ -1,4 +1,5 @@
 import { querySelectedScopes } from "../src/batch-query.js";
+import { classroomClassCode, findClassroomToolbar, isClassroomBoard } from "../src/classroom-context.js";
 import {
   buildIssues,
   hasCategoryWorkIssue,
@@ -34,6 +35,7 @@ import { createXlsxWorkbook } from "../src/xlsx-exporter.js";
 import { loadMonthlyReportHistory, saveMonthlyReportHistory } from "../src/storage.js";
 import { AlertUI, groupIssuesByStudent } from "../src/ui.js";
 import {
+  buildClassMonthlyHomeworkReport,
   classifyMonthlyHomeworkRows,
   currentShanghaiMonthKey,
   resolveCurrentMonthLessons,
@@ -778,6 +780,81 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
   }
 });
 
+test("课堂月报仅显示当前班级的未提交学员和作业", () => {
+  const classCode = "250101-4E709C20320";
+  const missing = {
+    studentId: "100",
+    studentName: "未交学员",
+    className: classCode,
+    lessonName: "P71-递归算法（二）",
+    category: "homework",
+    workType: "OJ题",
+    submitted: 0,
+    passed: 0,
+    total: 2,
+    status: "unsubmitted"
+  };
+  const submitted = {
+    ...missing,
+    studentId: "101",
+    studentName: "已交学员",
+    submitted: 2,
+    status: "unpassed"
+  };
+  const extension = { ...missing, studentId: "102", studentName: "拓展学员", category: "extension" };
+  let reloads = 0;
+  let closes = 0;
+  const ui = new AlertUI({
+    onOpen: () => ui.open(),
+    onMonthlyReport: () => { reloads += 1; },
+    onClose: () => { closes += 1; }
+  }, { classroomMode: true });
+  const toolbar = document.createElement("div");
+  document.body.appendChild(toolbar);
+  ui.mount();
+  try {
+    toolbar.appendChild(ui.trigger);
+    equal(ui.trigger.textContent, "本月未交作业");
+    equal(ui.trigger.getAttribute("aria-haspopup"), "dialog");
+    ui.trigger.click();
+    const drawer = ui.root.querySelector('[role="dialog"]');
+    equal(drawer.getAttribute("aria-hidden"), "false");
+    equal(getComputedStyle(drawer).visibility, "visible");
+    ui.update({
+      monthlyReport: {
+        classCode,
+        filter: "all",
+        rows: [missing, submitted, extension],
+        meta: { monthLabel: "2026年12月", generatedAt: "2026-12-15T03:00:00Z", lessonCount: 1 }
+      }
+    });
+    ok(drawer.querySelector(".crm-alert-monthly-caption").textContent.includes(classCode));
+    equal(drawer.querySelectorAll("[data-monthly-history], [data-monthly-filter], [data-monthly-metric=unpassed], [data-action=monthly-report]").length, 0);
+    equal([...drawer.querySelectorAll("[data-monthly-metric] strong")].map((metric) => metric.textContent), ["1", "1", "1"]);
+    equal([...drawer.querySelectorAll("thead th")].map((cell) => cell.textContent), ["学生信息", "课中作业", "课后作业"]);
+    equal(ui.visibleMonthlyRows().map((row) => row.studentId), ["100"]);
+    ok(drawer.querySelector("tbody").textContent.includes("未交学员"));
+    ok(!drawer.querySelector("tbody").textContent.includes("已交学员"));
+    ok(!drawer.querySelector("tbody").textContent.includes("拓展学员"));
+    ok(drawer.querySelector("[data-copy-ids]"));
+    ok(drawer.querySelector("[data-export-excel]"));
+    const query = drawer.querySelector('[data-filter="query"]');
+    query.value = "已交学员";
+    query.dispatchEvent(new Event("input", { bubbles: true }));
+    query.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    equal(ui.visibleMonthlyRows(), []);
+    ok(drawer.querySelector(".crm-alert-empty").textContent.includes("未找到未提交的作业"));
+    drawer.querySelector('[data-action="monthly-reload"]').click();
+    equal(reloads, 1);
+    drawer.querySelector('[data-action="close"]').click();
+    equal(closes, 1);
+    equal(drawer.getAttribute("aria-hidden"), "true");
+  } finally {
+    toolbar.remove();
+    ui.root.remove();
+  }
+});
+
 test("本月报告按学生合并课节与题型并保留状态筛选", () => {
   let monthlyQueries = 0;
   let monthlyReturns = 0;
@@ -1180,12 +1257,67 @@ test("班级下拉按营期分组，分组全选提交正确的班级", () => {
   }
 });
 
+test("课堂入口识别当前顶栏班级编码", () => {
+  const header = document.createElement("header");
+  header.style.cssText = "position:fixed;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:12px";
+  header.innerHTML = '<span>250418–4E709C20320</span><span>班级登录人数：19/21</span><span>开课时间：2026-12-06 09:00</span><div style="margin-left:auto"><img style="width:24px;height:24px" alt=""><span>教师</span></div>';
+  document.body.prepend(header);
+  try {
+    ok(isClassroomBoard("https://space-teacher.codemao.cn/classin/board?classId=3429"));
+    ok(!isClassroomBoard("https://space-teacher.codemao.cn/classin/board-other?classId=3429"));
+    ok(!isClassroomBoard("https://example.com/classin/board"));
+    equal(classroomClassCode("3429"), "");
+    equal(findClassroomToolbar()?.classCode, "250418-4E709C20320");
+    equal(findClassroomToolbar()?.account, header.lastElementChild);
+  } finally {
+    header.remove();
+  }
+});
+
+test("课堂月报只请求当前班级的本月已结束课节并排除拓展", async () => {
+  const code = "250418-4E709C20320";
+  const lesson = { value: "ended", endedAt: "2026-12-01T10:00:00+08:00" };
+  const classOption = { value: "crm-class-a", label: "A班", aliases: [code] };
+  const unsubmitted = { type: "OJ题", submitted: 0, passed: 0, total: 2 };
+  const baseIssue = {
+    id: "issue", studentId: "101", studentName: "测试学员", campId: "camp", lessonId: lesson.value,
+    lessonName: "练习", lessonEndedAt: lesson.endedAt, currentClassId: code,
+    inClassHomework: [unsubmitted], homework: [{ ...unsubmitted, submitted: 2 }], extensions: [unsubmitted]
+  };
+  const result = await buildClassMonthlyHomeworkReport({
+    classCode: code,
+    now: new Date("2026-12-06T11:00:00+08:00")
+  }, {
+    listCamps: async () => ({ camps: [{ value: "other", label: "另一营期" }, { value: "camp", label: "250418-4" }] }),
+    listClasses: async (campId) => {
+      equal(campId, "camp");
+      return { classes: [{ value: "other-class", label: code + "1" }, classOption] };
+    },
+    listLessons: async (campId, options) => {
+      equal(campId, "camp");
+      equal(options.classId, classOption.value);
+      return { lessons: [lesson, { value: "past", endedAt: "2026-11-30T23:59:00+08:00" },
+        { value: "current", endedAt: "2026-12-06T10:30:00+08:00", phase: "in-progress" }] };
+    },
+    collectClassIssues: async (options) => {
+      equal(options.classOption.value, classOption.value);
+      equal(options.lessonOptions.map(({ value }) => value), [lesson.value]);
+      return { issues: [baseIssue, { ...baseIssue, studentId: "102", currentClassId: code + "1" }] };
+    }
+  });
+  equal(result.rows.map(({ studentId, category, status }) => [studentId, category, status]), [["101", "inclass", "unsubmitted"]]);
+  equal(result.meta.classCode, code);
+  equal(result.meta.lessonCount, 1);
+});
+
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.5.7");
+  equal(manifest.version, "1.5.8");
   equal(manifest.permissions, ["storage"]);
-  ok(!("background" in manifest));
+  equal(manifest.background, { service_worker: "src/classroom-relay.js", type: "module" });
+  equal(manifest.content_scripts.find((script) => script.js.includes("src/classroom-content.js")).matches,
+    ["https://space-teacher.codemao.cn/classin/board*"]);
   equal(manifest.host_permissions, [
     "https://sk-crm.codemao.cn/*",
     "https://api-live-class-crm.codemao.cn/*"
@@ -1193,7 +1325,7 @@ test("Manifest V3 配置有效且权限收敛", async () => {
 });
 
 test("页面脚本语法有效", async () => {
-  for (const path of ["../src/page-bridge.js", "../src/content.js"]) {
+  for (const path of ["../src/page-bridge.js", "../src/content.js", "../src/classroom-content.js"]) {
     const source = await fetch(path).then((response) => response.text());
     ok(new Function(source));
   }

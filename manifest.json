@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CRM作业助手",
-  "version": "1.5.7",
+  "version": "1.5.8",
   "description": "在深空 CRM 中按营期、班级和课程查看学员作业明细与异常统计。",
   "icons": {
     "16": "icons/icon16.png",
@@ -10,6 +10,10 @@
     "128": "icons/icon128.png"
   },
   "permissions": ["storage"],
+  "background": {
+    "service_worker": "src/classroom-relay.js",
+    "type": "module"
+  },
   "host_permissions": [
     "https://sk-crm.codemao.cn/*",
     "https://api-live-class-crm.codemao.cn/*"
@@ -26,12 +30,22 @@
       "js": ["src/content.js"],
       "css": ["src/styles.css"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://space-teacher.codemao.cn/classin/board*"],
+      "js": ["src/classroom-content.js"],
+      "css": ["src/styles.css"],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
       "resources": ["src/*.js"],
       "matches": ["https://sk-crm.codemao.cn/*"]
+    },
+    {
+      "resources": ["src/classroom.js", "src/classroom-context.js", "src/ui.js", "src/core.js", "src/xlsx-exporter.js"],
+      "matches": ["https://space-teacher.codemao.cn/*"]
     }
   ],
   "action": {
