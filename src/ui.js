@@ -40,9 +40,12 @@ const ATTENDANCE_ISSUES = [
   ["mismatch", "调课待确认"]
 ];
 const EMPTY_TABLE_CELL = '<span class="crm-alert-cell-empty">--</span>';
-const STUDENT_TABLE_HEADER = `
-  <colgroup><col class="crm-alert-student-column"><col class="crm-alert-lesson-column" span="3"></colgroup>
-  <thead><tr><th scope="col">学生信息</th><th scope="col">调课/旷课课节</th><th scope="col">课中作业</th><th scope="col">课后作业</th></tr></thead>`;
+function studentTableHeader(showClass = false) {
+  return `
+    <colgroup><col class="crm-alert-student-column">${showClass ? '<col class="crm-alert-class-column">' : ""}<col class="crm-alert-lesson-column" span="3"></colgroup>
+    <thead><tr><th scope="col">学生信息</th>${showClass ? '<th scope="col">班级</th>' : ""}<th scope="col">调课/旷课课节</th><th scope="col">课中作业</th><th scope="col">课后作业</th></tr></thead>`;
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -167,9 +170,14 @@ function groupMonthlyRowsByStudent(rows, attendance) {
     const studentId = String(row.studentId ?? "").trim();
     const studentKey = studentId || Symbol();
     if (!students.has(studentKey)) {
-      students.set(studentKey, { studentId, studentName: row.studentName, inclass: new Map(), homework: new Map(), extension: new Map(), attendance: [] });
+      students.set(studentKey, {
+        studentId, studentName: row.studentName, classes: new Set(),
+        inclass: new Map(), homework: new Map(), extension: new Map(), attendance: []
+      });
     }
     const student = students.get(studentKey);
+    const className = String(row.className || row.classId || "").trim();
+    if (className && className !== "未识别班级") student.classes.add(className);
     const isInClass = row.category === "inclass" || (!row.category && row.categoryLabel === "课中作业");
     const lessons = row.category === "extension" ? student.extension : isInClass ? student.inclass : student.homework;
     const lessonKey = JSON.stringify([
@@ -181,7 +189,11 @@ function groupMonthlyRowsByStudent(rows, attendance) {
     lessons.get(lessonKey).tasks.push(row);
   }
   for (const record of attendance) {
-    students.get(record.studentId)?.attendance.push(record);
+    const student = students.get(record.studentId);
+    if (!student) continue;
+    student.attendance.push(record);
+    const className = String(record.className || "").trim();
+    if (className && className !== "未识别班级") student.classes.add(className);
   }
   return [...students.values()];
 }
@@ -634,8 +646,8 @@ export class AlertUI {
         ${this.renderResultActions(`复制去重 ID（${idCount}）`)}`;
       target.innerHTML = `
         <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="本月作业明细表" tabindex="0">
-          <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table crm-alert-four-column-table">
-            ${STUDENT_TABLE_HEADER}
+          <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table">
+            ${studentTableHeader(true)}
             <tbody>${students.map((student) => this.renderMonthlyRow(student)).join("")}</tbody>
           </table>
         </div>`;
@@ -643,13 +655,15 @@ export class AlertUI {
   }
 
   renderMonthlyRow(student) {
+    const classes = [...student.classes].map((name) => `<span>${escapeHtml(name)}</span>`).join("");
     const extension = student.extension.size ? `<div class="crm-alert-after-class-extension">
       <span class="crm-alert-lesson-badge">课后拓展</span>
       ${this.renderMonthlyLessons(student.extension)}
     </div>` : "";
     return `<tr>
       ${this.renderStudentInfo(student)}
-      <td>${this.renderOtherLessons(sortIssuesByLessonDescending(student.attendance)) || EMPTY_TABLE_CELL}</td>
+      <td class="crm-alert-class-info">${classes || EMPTY_TABLE_CELL}</td>
+      <td class="crm-alert-attendance">${this.renderOtherLessons(sortIssuesByLessonDescending(student.attendance)) || EMPTY_TABLE_CELL}</td>
       <td>${this.renderMonthlyLessons(student.inclass) || EMPTY_TABLE_CELL}</td>
       <td>${this.renderMonthlyLessons(student.homework) + extension || EMPTY_TABLE_CELL}</td>
     </tr>`;
@@ -851,7 +865,7 @@ export class AlertUI {
     target.innerHTML = `
       <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="作业明细表" tabindex="0">
         <table class="crm-alert-table crm-alert-student-table crm-alert-four-column-table">
-          ${STUDENT_TABLE_HEADER}
+          ${studentTableHeader()}
           <tbody>${students.map((student) => this.renderStudentRow(student)).join("")}</tbody>
         </table>
       </div>`;
@@ -879,7 +893,7 @@ export class AlertUI {
     </div>` : "";
     return `<tr>
       ${this.renderStudentInfo(student)}
-      <td>${this.renderOtherLessons(student.other) || EMPTY_TABLE_CELL}</td>
+      <td class="crm-alert-attendance">${this.renderOtherLessons(student.other) || EMPTY_TABLE_CELL}</td>
       <td>${this.renderHomeworkLessons(student.inclass, "inclass") || EMPTY_TABLE_CELL}</td>
       <td>${homework + extension || EMPTY_TABLE_CELL}</td>
     </tr>`;
