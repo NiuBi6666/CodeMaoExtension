@@ -721,7 +721,10 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
     ui.update({
       catalog: {
         camps: [{ value: "c", label: "测试营期" }],
-        classes: [{ value: '["c","a"]', crmId: "a", campId: "c", label: "测试班" }],
+        classes: [
+          { value: '["c","a"]', crmId: "a", campId: "c", label: "测试班" },
+          { value: '["c","b"]', crmId: "b", campId: "c", label: "调入班" }
+        ],
         lessons: []
       },
       selection: { campIds: ["c"], classIds: ['["c","a"]'], lessonIds: ["p71", "p72"] },
@@ -740,9 +743,12 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
           incompleteHomework: [{ type: "OJ题", submitted: 2, passed: 1, total: 3 }]
         },
         {
-          id: "c:p72:100:a",
+          id: "c:p72:100:b",
           studentId: "100",
           studentName: "小明",
+          campId: "c",
+          currentClassId: "b",
+          queryClassNames: ["测试班"],
           lessonName: "P72-综合练习（一）",
           lessonEndedAt: "2026-12-04T10:00:00+08:00",
           issueTypes: ["inclass", "transfer"],
@@ -764,25 +770,27 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
     const rows = table.querySelectorAll("tbody tr");
     equal(rows.length, 1);
     const cells = rows[0].querySelectorAll("td");
-    equal(cells.length, 4);
+    equal(cells.length, 5);
     equal(cells[0].querySelector("strong").textContent, "小明");
     equal(cells[0].querySelector("small").textContent, "100");
-    equal(cells[1].querySelector(".crm-alert-lesson-badge--transfer").textContent, "已调课");
-    equal(cells[1].querySelector(".crm-alert-lesson-badge--absence").textContent, "旷课");
-    equal(cells[2].querySelector("strong").textContent, "P72-综合练习（一）");
-    equal([...cells[2].querySelectorAll(".crm-alert-monthly-work-type")].map((label) => label.textContent), ["客观题", "OJ"]);
-    equal([...cells[2].querySelectorAll(".crm-alert-monthly-progress")].map((progress) => progress.textContent.trim()), ["1/2", "0/3"]);
-    equal(getComputedStyle(cells[2].querySelector(".is-zero")).color, "rgb(239, 68, 68)");
-    equal(getComputedStyle(cells[2].querySelector(".is-partial")).color, "rgb(245, 158, 11)");
-    equal(cells[2].querySelector("time").textContent, "12/04");
-    const lesson = cells[3].querySelector(".crm-alert-lesson-issue");
+    const [, classes, attendance, inclass, homework] = cells;
+    equal([...classes.children].map((item) => item.textContent).sort(), ["测试班", "调入班"]);
+    equal(attendance.querySelector(".crm-alert-lesson-badge--transfer").textContent, "已调课");
+    equal(attendance.querySelector(".crm-alert-lesson-badge--absence").textContent, "旷课");
+    equal(inclass.querySelector("strong").textContent, "P72-综合练习（一）");
+    equal([...inclass.querySelectorAll(".crm-alert-monthly-work-type")].map((label) => label.textContent), ["客观题", "OJ"]);
+    equal([...inclass.querySelectorAll(".crm-alert-monthly-progress")].map((progress) => progress.textContent.trim()), ["1/2", "0/3"]);
+    equal(getComputedStyle(inclass.querySelector(".is-zero")).color, "rgb(239, 68, 68)");
+    equal(getComputedStyle(inclass.querySelector(".is-partial")).color, "rgb(245, 158, 11)");
+    equal(inclass.querySelector("time").textContent, "12/04");
+    const lesson = homework.querySelector(".crm-alert-lesson-issue");
     equal(lesson.querySelector("strong").textContent, "P71-递归算法（二）");
     ok(lesson.title.includes("测试营期 / 测试班"));
     equal(lesson.querySelector("time").textContent, "12/03");
     ok(!lesson.textContent.includes("测试营期"));
     equal(lesson.querySelector(".crm-alert-monthly-work-type").textContent, "OJ");
     equal([...lesson.querySelector(".crm-alert-monthly-progress").children].map((part) => part.textContent).join(" "), "完成 2/3 · 通过 1/3");
-    const extension = cells[3].querySelector(".crm-alert-after-class-extension");
+    const extension = homework.querySelector(".crm-alert-after-class-extension");
     equal(extension.querySelector(".crm-alert-lesson-badge").textContent, "课后拓展");
     equal(extension.querySelector(".crm-alert-monthly-progress").textContent.trim(), "0/2");
 
@@ -791,15 +799,15 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
     const compact = matchMedia("(max-width: 720px)").matches;
     const scrollport = compact ? region : table.closest(".crm-alert-body");
     equal(header.textContent, "学生信息");
-    equal([...table.querySelectorAll("th")].map((cell) => cell.textContent), ["学生信息", "调课/旷课课节", "课中作业", "课后作业"]);
+    equal([...table.querySelectorAll("th")].map((cell) => cell.textContent), ["学生信息", "班级", "调课/旷课课节", "课中作业", "课后作业"]);
     equal(getComputedStyle(header).position, "sticky");
     equal(getComputedStyle(header).textAlign, "left");
     equal(getComputedStyle(header).backgroundColor, "rgb(250, 250, 250)");
     ok([...cells].every((cell) => getComputedStyle(cell).verticalAlign === "top"));
     equal([getComputedStyle(cells[0]).paddingTop, getComputedStyle(cells[0]).paddingLeft], ["14px", "16px"]);
     equal([...table.tHead.rows[0].cells].map((cell) =>
-      Math.round(cell.getBoundingClientRect().width / table.getBoundingClientRect().width * 100)), [16, 28, 28, 28]);
-    const attendanceHeading = cells[1].querySelector(".crm-alert-monthly-lesson-heading");
+      Math.round(cell.getBoundingClientRect().width / table.getBoundingClientRect().width * 100)), [15, 16, 23, 23, 23]);
+    const attendanceHeading = attendance.querySelector(".crm-alert-monthly-lesson-heading");
     const attendanceName = attendanceHeading.querySelector("strong");
     const attendanceDate = attendanceHeading.querySelector("time");
     equal(getComputedStyle(attendanceHeading).flexWrap, "nowrap");
@@ -809,7 +817,7 @@ test("作业明细表合并学生信息并分层展示同一学生的多节课",
     ok(Math.abs(attendanceName.getBoundingClientRect().top - attendanceDate.getBoundingClientRect().top) < 6);
     ok(attendanceHeading.parentElement.title.includes(attendanceName.textContent));
     equal(getComputedStyle(attendanceHeading.nextElementSibling).marginTop, "6px");
-    equal(region.scrollWidth > region.clientWidth, compact && region.clientWidth < 690);
+    equal(region.scrollWidth > region.clientWidth, compact && region.clientWidth < 840);
     const drawer = ui.root.querySelector(".crm-alert-drawer");
     const notes = drawer.querySelector(".crm-alert-notes");
     ok(notes.textContent.includes("最后刷新"));
@@ -1243,7 +1251,7 @@ test("常规查询默认排除仅有拓展异常的记录", async () => {
 test("Manifest V3 配置有效且权限收敛", async () => {
   const manifest = await fetch("../manifest.json").then((response) => response.json());
   equal(manifest.manifest_version, 3);
-  equal(manifest.version, "1.6.8");
+  equal(manifest.version, "1.6.9");
   equal(manifest.permissions, ["storage"]);
   equal(manifest.background, undefined);
   equal(manifest.content_scripts.map(({ matches }) => matches), [

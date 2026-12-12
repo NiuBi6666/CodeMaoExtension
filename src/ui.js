@@ -40,11 +40,9 @@ const ATTENDANCE_ISSUES = [
   ["mismatch", "调课待确认"]
 ];
 const EMPTY_TABLE_CELL = '<span class="crm-alert-cell-empty">--</span>';
-function studentTableHeader(showClass = false) {
-  return `
-    <colgroup><col class="crm-alert-student-column">${showClass ? '<col class="crm-alert-class-column">' : ""}<col class="crm-alert-lesson-column" span="3"></colgroup>
-    <thead><tr><th scope="col">学生信息</th>${showClass ? '<th scope="col">班级</th>' : ""}<th scope="col">调课/旷课课节</th><th scope="col">课中作业</th><th scope="col">课后作业</th></tr></thead>`;
-}
+const STUDENT_TABLE_HEADER = `
+  <colgroup><col class="crm-alert-student-column"><col class="crm-alert-class-column"><col class="crm-alert-lesson-column" span="3"></colgroup>
+  <thead><tr><th scope="col">学生信息</th><th scope="col">班级</th><th scope="col">调课/旷课课节</th><th scope="col">课中作业</th><th scope="col">课后作业</th></tr></thead>`;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -647,7 +645,7 @@ export class AlertUI {
       target.innerHTML = `
         <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="本月作业明细表" tabindex="0">
           <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table">
-            ${studentTableHeader(true)}
+            ${STUDENT_TABLE_HEADER}
             <tbody>${students.map((student) => this.renderMonthlyRow(student)).join("")}</tbody>
           </table>
         </div>`;
@@ -655,14 +653,13 @@ export class AlertUI {
   }
 
   renderMonthlyRow(student) {
-    const classes = [...student.classes].map((name) => `<span>${escapeHtml(name)}</span>`).join("");
     const extension = student.extension.size ? `<div class="crm-alert-after-class-extension">
       <span class="crm-alert-lesson-badge">课后拓展</span>
       ${this.renderMonthlyLessons(student.extension)}
     </div>` : "";
     return `<tr>
       ${this.renderStudentInfo(student)}
-      <td class="crm-alert-class-info">${classes || EMPTY_TABLE_CELL}</td>
+      ${this.renderStudentClasses(student.classes)}
       <td class="crm-alert-attendance">${this.renderOtherLessons(sortIssuesByLessonDescending(student.attendance)) || EMPTY_TABLE_CELL}</td>
       <td>${this.renderMonthlyLessons(student.inclass) || EMPTY_TABLE_CELL}</td>
       <td>${this.renderMonthlyLessons(student.homework) + extension || EMPTY_TABLE_CELL}</td>
@@ -864,8 +861,8 @@ export class AlertUI {
       ${this.renderResultActions(`复制当前结果 ID（${uniqueStudentIds(visible).length}）`)}`;
     target.innerHTML = `
       <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="作业明细表" tabindex="0">
-        <table class="crm-alert-table crm-alert-student-table crm-alert-four-column-table">
-          ${studentTableHeader()}
+        <table class="crm-alert-table crm-alert-student-table">
+          ${STUDENT_TABLE_HEADER}
           <tbody>${students.map((student) => this.renderStudentRow(student)).join("")}</tbody>
         </table>
       </div>`;
@@ -885,7 +882,18 @@ export class AlertUI {
     </td>`;
   }
 
+  renderStudentClasses(classNames) {
+    const labels = [...new Set([...classNames]
+      .map((name) => String(name ?? "").trim())
+      .filter((name) => name && name !== "未识别班级"))];
+    const classes = labels.map((name) => `<span>${escapeHtml(name)}</span>`).join("");
+    return `<td class="crm-alert-class-info">${classes || EMPTY_TABLE_CELL}</td>`;
+  }
+
   renderStudentRow(student) {
+    const classes = student.issues.flatMap((issue) => (
+      issue.currentClassId ? [this.issueLocation(issue).className] : issue.queryClassNames || []
+    ));
     const homework = this.renderHomeworkLessons(student.homework, "homework");
     const extension = this.state.includeExtension && student.extension.length ? `<div class="crm-alert-after-class-extension">
       <span class="crm-alert-lesson-badge">课后拓展</span>
@@ -893,6 +901,7 @@ export class AlertUI {
     </div>` : "";
     return `<tr>
       ${this.renderStudentInfo(student)}
+      ${this.renderStudentClasses(classes)}
       <td class="crm-alert-attendance">${this.renderOtherLessons(student.other) || EMPTY_TABLE_CELL}</td>
       <td>${this.renderHomeworkLessons(student.inclass, "inclass") || EMPTY_TABLE_CELL}</td>
       <td>${homework + extension || EMPTY_TABLE_CELL}</td>
