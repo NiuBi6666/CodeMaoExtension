@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CRM作业助手",
-  "version": "1.6.6",
+  "version": "1.6.7",
   "description": "在深空 CRM 中按营期、班级和课程查看学员作业明细与异常统计。",
   "icons": {
     "16": "icons/icon16.png",
@@ -9,43 +9,45 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["storage", "scripting"],
-  "background": {
-    "service_worker": "src/classroom-relay.js",
-    "type": "module"
-  },
+  "permissions": [
+    "storage"
+  ],
   "host_permissions": [
     "https://sk-crm.codemao.cn/*",
     "https://api-live-class-crm.codemao.cn/*"
   ],
   "content_scripts": [
     {
-      "matches": ["https://sk-crm.codemao.cn/*"],
-      "js": ["src/page-bridge.js"],
+      "matches": [
+        "https://sk-crm.codemao.cn/*"
+      ],
+      "js": [
+        "src/page-bridge.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["https://sk-crm.codemao.cn/*"],
-      "js": ["src/content.js"],
-      "css": ["src/styles.css"],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": ["https://space-teacher.codemao.cn/classin/board*"],
-      "js": ["src/classroom-content.js"],
-      "css": ["src/styles.css"],
+      "matches": [
+        "https://sk-crm.codemao.cn/*"
+      ],
+      "js": [
+        "src/content.js"
+      ],
+      "css": [
+        "src/styles.css"
+      ],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["src/*.js"],
-      "matches": ["https://sk-crm.codemao.cn/*"]
-    },
-    {
-      "resources": ["src/classroom.js", "src/classroom-context.js", "src/ui.js", "src/core.js", "src/xlsx-exporter.js"],
-      "matches": ["https://space-teacher.codemao.cn/*"]
+      "resources": [
+        "src/*.js"
+      ],
+      "matches": [
+        "https://sk-crm.codemao.cn/*"
+      ]
     }
   ],
   "action": {

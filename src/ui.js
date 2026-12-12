@@ -43,10 +43,6 @@ const EMPTY_TABLE_CELL = '<span class="crm-alert-cell-empty">--</span>';
 const STUDENT_TABLE_HEADER = `
   <colgroup><col class="crm-alert-student-column"><col class="crm-alert-lesson-column" span="3"></colgroup>
   <thead><tr><th scope="col">学生信息</th><th scope="col">调课/旷课课节</th><th scope="col">课中作业</th><th scope="col">课后作业</th></tr></thead>`;
-const CLASSROOM_TABLE_HEADER = `
-  <colgroup><col class="crm-alert-student-column"><col span="2"></colgroup>
-  <thead><tr><th scope="col">学生信息</th><th scope="col">课中作业</th><th scope="col">课后作业</th></tr></thead>`;
-
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -227,9 +223,8 @@ export function groupIssuesByStudent(issues) {
 }
 
 export class AlertUI {
-  constructor(callbacks, { classroomMode = false } = {}) {
+  constructor(callbacks) {
     this.callbacks = callbacks;
-    this.classroomMode = classroomMode;
     this.triggerAnchorFrame = 0;
     this.state = {
       open: false,
@@ -244,7 +239,7 @@ export class AlertUI {
       catalog: { camps: [], classes: [], lessons: [] },
       selection: { campId: "", classId: "", lessonIds: [] },
       filters: { type: "all", query: "" },
-      monthlyReport: { active: classroomMode, filter: "unsubmitted", rows: [], meta: {} }
+      monthlyReport: { active: false, filter: "unsubmitted", rows: [], meta: {} }
     };
     this.scopeMenuOpen = "";
     this.scopeDraft = [];
@@ -258,19 +253,16 @@ export class AlertUI {
   mount() {
     const root = document.createElement("div");
     root.id = "crm-learning-alert-root";
-    const title = this.classroomMode ? "本月未交作业" : "作业统计";
-    if (this.classroomMode) root.classList.add("is-classroom-report");
     root.innerHTML = `
-      <button class="crm-alert-trigger${this.classroomMode ? " is-classroom-trigger" : ""}" type="button" aria-haspopup="dialog" title="${this.classroomMode ? "打开本月未交作业" : "打开作业统计看板"}">${title}</button>
+      <button class="crm-alert-trigger" type="button" aria-haspopup="dialog" title="打开作业统计看板">作业统计</button>
       <div class="crm-alert-backdrop" hidden></div>
-      <aside class="crm-alert-drawer" role="dialog" aria-modal="true" aria-label="${title}" aria-hidden="true">
+      <aside class="crm-alert-drawer" role="dialog" aria-modal="true" aria-label="作业统计" aria-hidden="true">
         <header class="crm-alert-header">
           <div class="crm-alert-header__title">
-            <h2>${title}</h2>
-            ${this.classroomMode ? '<span class="crm-alert-monthly-caption"></span>' : ""}
+            <h2>作业统计</h2>
           </div>
           <div class="crm-alert-header__actions">
-            ${this.classroomMode ? "" : '<button type="button" data-action="monthly-report">本月未交作业</button>'}
+            <button type="button" data-action="monthly-report">本月未交作业</button>
             <button class="crm-alert-icon-button" type="button" data-action="close" title="关闭" aria-label="关闭">×</button>
           </div>
         </header>
@@ -285,7 +277,7 @@ export class AlertUI {
           <section class="crm-alert-status" aria-live="polite"></section>
           <section class="crm-alert-summary"></section>
           <section class="crm-alert-filters"></section>
-          <section class="crm-alert-segments" aria-label="${this.classroomMode ? "查询结果操作" : "异常类型筛选"}"></section>
+          <section class="crm-alert-segments" aria-label="异常类型筛选"></section>
           <section class="crm-alert-results"></section>
         </div>
         <footer class="crm-alert-notes"></footer>
@@ -294,11 +286,9 @@ export class AlertUI {
     this.root = root;
     const trigger = root.querySelector(".crm-alert-trigger");
     this.trigger = trigger;
-    if (!this.classroomMode) {
-      this.anchorTrigger();
-      this.triggerAnchorObserver = new MutationObserver(() => this.scheduleTriggerAnchor());
-      this.triggerAnchorObserver.observe(document.body, { childList: true, subtree: true });
-    }
+    this.anchorTrigger();
+    this.triggerAnchorObserver = new MutationObserver(() => this.scheduleTriggerAnchor());
+    this.triggerAnchorObserver.observe(document.body, { childList: true, subtree: true });
     trigger.addEventListener("click", () => this.callbacks.onOpen());
     root.querySelector(".crm-alert-backdrop").addEventListener("click", () => this.close());
     root.querySelector('[data-action="close"]').addEventListener("click", () => this.close({ clearSearch: true }));
@@ -348,23 +338,20 @@ export class AlertUI {
     this.root.querySelector(".crm-alert-backdrop").hidden = false;
     this.root.querySelector(".crm-alert-drawer").classList.add("is-open");
     this.root.querySelector(".crm-alert-drawer").setAttribute("aria-hidden", "false");
-    if (this.classroomMode) this.root.querySelector('[data-action="close"]').focus({ preventScroll: true });
   }
 
   close({ clearSearch = false } = {}) {
-    const wasOpen = this.state.open;
     this.scopeMenuOpen = "";
     this.scopeDraft = [];
     this.state.open = false;
     this.root.querySelector(".crm-alert-backdrop").hidden = true;
     this.root.querySelector(".crm-alert-drawer").classList.remove("is-open");
     this.root.querySelector(".crm-alert-drawer").setAttribute("aria-hidden", "true");
-    if (clearSearch || (this.classroomMode && wasOpen)) {
+    if (clearSearch) {
       this.clearLocalSearchConditions();
       this.callbacks.onClose?.();
     }
     this.render();
-    if (this.classroomMode && wasOpen) this.trigger.focus({ preventScroll: true });
   }
 
   resetSearchConditions() {
@@ -401,10 +388,6 @@ export class AlertUI {
     if (button.dataset.action === "monthly-report") {
       if (this.state.monthlyReport.active) this.callbacks.onMonthlyReportClose?.();
       else this.callbacks.onMonthlyReport?.();
-      return;
-    }
-    if (button.dataset.action === "monthly-reload") {
-      this.callbacks.onMonthlyReport?.();
       return;
     }
     if (button.dataset.monthlyFilter) {
@@ -604,40 +587,24 @@ export class AlertUI {
     const rows = this.monthlyReportRows();
     const meta = report.meta || {};
     const uniqueStudents = new Set(rows.map((row) => row.studentId).filter(Boolean));
-    if (this.classroomMode) {
-      const month = meta.monthLabel || "本月";
-      const extensionScope = report.includeExtension ? "含课后拓展" : "已排除课后拓展";
-      this.root.querySelector(".crm-alert-monthly-caption").textContent =
-        `${month} · ${report.classCode || "当前班级"} · ${extensionScope}`;
-    }
-
     this.root.querySelector(".crm-alert-summary").innerHTML = `
       <div class="crm-alert-summary__item" data-monthly-metric="students"><span>涉及学员</span><strong>${uniqueStudents.size}</strong></div>
-      <div class="crm-alert-summary__item" data-monthly-metric="unsubmitted"><span>未提交明细</span><strong>${this.classroomMode ? rows.length : meta.unsubmittedCount || 0}</strong></div>
-      ${this.classroomMode ? "" : `<div class="crm-alert-summary__item" data-monthly-metric="unpassed"><span>已提交未通过</span><strong>${meta.unpassedCount || 0}</strong></div>`}
-      <div class="crm-alert-summary__item" data-monthly-metric="scanned"><span>${this.classroomMode ? "已查课节" : "已查班级 / 课节"}</span><strong>${this.classroomMode ? "" : `${meta.classCount || 0} / `}${meta.lessonCount || 0}</strong></div>`;
+      <div class="crm-alert-summary__item" data-monthly-metric="unsubmitted"><span>未提交明细</span><strong>${meta.unsubmittedCount || 0}</strong></div>
+      <div class="crm-alert-summary__item" data-monthly-metric="unpassed"><span>已提交未通过</span><strong>${meta.unpassedCount || 0}</strong></div>
+      <div class="crm-alert-summary__item" data-monthly-metric="scanned"><span>已查班级 / 课节</span><strong>${meta.classCount || 0} / ${meta.lessonCount || 0}</strong></div>`;
 
     const active = report.filter || "unsubmitted";
     const disabled = this.state.loading ? " disabled" : "";
-    this.root.querySelector(".crm-alert-filters").innerHTML = this.classroomMode ? `
-      <div class="crm-alert-monthly-intro">
-        <div class="crm-alert-monthly-controls">
-          <input data-filter="query" type="search" value="${escapeHtml(this.queryDraft)}" placeholder="搜索学员、ID 或课节" aria-label="搜索本月报告" enterkeyhint="search" />
-        </div>
-        <div class="crm-alert-filter-actions">
-          ${this.renderExtensionOption(report.includeExtension)}
-          <button type="button" class="is-primary" data-action="monthly-reload"${disabled}>重新查询本月</button>
-        </div>
-      </div>` : "";
+    this.root.querySelector(".crm-alert-filters").innerHTML = "";
 
     const filterButtons = [["unsubmitted", "未提交"], ["unpassed", "已提交未通过"], ["all", "全部明细"]]
       .map(([value, label]) => `<button type="button" data-monthly-filter="${value}" class="${active === value ? "is-active" : ""}"${disabled}>${label}</button>`)
       .join("");
     this.root.querySelector(".crm-alert-segments").innerHTML = `
-      ${this.classroomMode ? "" : `<div class="crm-alert-segment-buttons">
+      <div class="crm-alert-segment-buttons">
         ${filterButtons}
         ${this.renderExtensionOption(report.includeExtension)}
-      </div>`}
+      </div>
       <div class="crm-alert-result-heading crm-alert-monthly-result-tools"></div>`;
 
     this.renderMonthlyResults();
@@ -654,23 +621,12 @@ export class AlertUI {
     const tools = this.root.querySelector(".crm-alert-monthly-result-tools");
     if (!this.state.loading && !this.state.error && meta.generatedAt && !visible.length) {
       tools.innerHTML = "";
-      if (this.classroomMode) {
-        const title = !meta.lessonCount ? "未查到本月已结束的课节"
-          : meta.scannedStudentCount === 0 ? "未读取到学员作业记录" : "未找到未提交的作业";
-        const description = !meta.lessonCount ? "仅统计已结束课程，可展开底部的数据提示。"
-          : meta.scannedStudentCount === 0 ? "可以重新查询，或核对 CRM 教学期的课节明细。"
-            : "可以清空搜索，查看当前班级的全部未提交明细。";
-        target.innerHTML = `<div class="crm-alert-empty"><strong>${title}</strong><span>${description}</span></div>`;
-      } else {
-        target.innerHTML = '<div class="crm-alert-empty"><strong>当前筛选没有未完成作业</strong><span>可以切换状态筛选，或确认本月课程是否已经结束。</span></div>';
-      }
+      target.innerHTML = '<div class="crm-alert-empty"><strong>当前筛选没有未完成作业</strong><span>可以切换状态筛选，或确认本月课程是否已经结束。</span></div>';
     } else if (!meta.generatedAt && !this.state.loading) {
       tools.innerHTML = "";
-      target.innerHTML = this.classroomMode
-        ? '<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>点击“重新查询本月”读取当前班级。</span></div>'
-        : '<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>返回常规查询后，可再次打开“本月未交作业”发起查询。</span></div>';
+      target.innerHTML = '<div class="crm-alert-empty"><strong>尚未生成本月报告</strong><span>返回常规查询后，可再次打开“本月未交作业”发起查询。</span></div>';
     } else {
-      const attendance = this.classroomMode ? [] : this.state.monthlyReport?.attendance || [];
+      const attendance = this.state.monthlyReport?.attendance || [];
       const students = groupMonthlyRowsByStudent(visible, attendance);
       const idCount = students.filter((student) => student.studentId).length;
       tools.innerHTML = `
@@ -678,8 +634,8 @@ export class AlertUI {
         ${this.renderResultActions(`复制去重 ID（${idCount}）`)}`;
       target.innerHTML = `
         <div class="crm-alert-table-wrap crm-alert-student-table-wrap" role="region" aria-label="本月作业明细表" tabindex="0">
-          <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table${this.classroomMode ? "" : " crm-alert-four-column-table"}">
-            ${this.classroomMode ? CLASSROOM_TABLE_HEADER : STUDENT_TABLE_HEADER}
+          <table class="crm-alert-table crm-alert-student-table crm-alert-monthly-table crm-alert-four-column-table">
+            ${STUDENT_TABLE_HEADER}
             <tbody>${students.map((student) => this.renderMonthlyRow(student)).join("")}</tbody>
           </table>
         </div>`;
@@ -693,14 +649,14 @@ export class AlertUI {
     </div>` : "";
     return `<tr>
       ${this.renderStudentInfo(student)}
-      ${this.classroomMode ? "" : `<td>${this.renderOtherLessons(sortIssuesByLessonDescending(student.attendance)) || EMPTY_TABLE_CELL}</td>`}
+      <td>${this.renderOtherLessons(sortIssuesByLessonDescending(student.attendance)) || EMPTY_TABLE_CELL}</td>
       <td>${this.renderMonthlyLessons(student.inclass) || EMPTY_TABLE_CELL}</td>
       <td>${this.renderMonthlyLessons(student.homework) + extension || EMPTY_TABLE_CELL}</td>
     </tr>`;
   }
 
   renderMonthlyLessons(lessons) {
-    const showStatus = !this.classroomMode && this.state.monthlyReport?.filter === "all";
+    const showStatus = this.state.monthlyReport?.filter === "all";
     return sortIssuesByLessonDescending([...lessons.values()]).map((lesson) => {
       const location = [lesson.campName, lesson.className].filter(Boolean).join(" / ");
       return this.renderLessonDetails(lesson, location, lesson.tasks.map((task) => this.renderMonthlyTask(task, showStatus)).join(""));
@@ -725,23 +681,12 @@ export class AlertUI {
 
   monthlyReportRows() {
     const { rows = [], includeExtension } = this.state.monthlyReport;
-    const inScope = rows.filter((row) => row.category !== "extension" || includeExtension);
-    if (!this.classroomMode) return inScope;
-    return inScope.filter((row) => row.status === "unsubmitted" && ["inclass", "homework", "extension"].includes(row.category));
+    return rows.filter((row) => row.category !== "extension" || includeExtension);
   }
 
   visibleMonthlyRows() {
-    const report = this.state.monthlyReport || {};
-    const filter = this.classroomMode ? "unsubmitted" : report.filter || "unsubmitted";
-    const terms = this.classroomMode ? this.state.filters.query.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
-    return this.monthlyReportRows().filter((row) => {
-      if (filter !== "all" && row.status !== filter) return false;
-      if (!terms.length) return true;
-      const searchable = [row.studentId, row.studentName, row.campName, row.className, row.lessonName, row.categoryLabel, row.workType]
-        .join(" ")
-        .toLowerCase();
-      return terms.every((term) => searchable.includes(term));
-    });
+    const filter = this.state.monthlyReport?.filter || "unsubmitted";
+    return this.monthlyReportRows().filter((row) => filter === "all" || row.status === filter);
   }
 
   renderActiveResults() {

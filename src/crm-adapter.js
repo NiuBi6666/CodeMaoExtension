@@ -267,10 +267,6 @@ export function extractClassSchedules(payload) {
   return schedules;
 }
 
-export function normalizeClassKey(value) {
-  return normalizeText(value).replace(/[–—－]/g, "-").toUpperCase();
-}
-
 function studentScore(item) {
   if (!item || typeof item !== "object") return 0;
   const keys = Object.keys(item).join(" ").toLowerCase();
@@ -809,7 +805,7 @@ async function fetchStudentPages(bridge, teacherId, camp, lesson, classId = "", 
   };
 }
 
-export async function resolveLessonEndedAt({ campId = "", classId = "", classOption = null, lessonOption = null }) {
+export async function resolveLessonEndedAt({ campId = "", classId = "", lessonOption = null }) {
   const context = await loadCrmContext();
   const { bridge, state, teacherId } = context;
   if (!state.templates?.teachSearch) {
@@ -839,11 +835,7 @@ export async function resolveLessonEndedAt({ campId = "", classId = "", classOpt
   const page = await fetchStudentPages(bridge, teacherId, camp, lesson, selectedClassId, {
     firstPageOnly: true
   });
-  const classKeys = new Set([selectedClassId, classOption?.label, ...(classOption?.aliases || [])]
-    .map(normalizeClassKey).filter(Boolean));
-  const records = classOption
-    ? page.records.filter((record) => classKeys.has(normalizeClassKey(record.currentClassId)))
-    : page.records;
+  const records = page.records;
   const endedRecord = records.find((record) => lessonPhaseFromRecord(record.raw) === "ended");
   const unfinishedPhase = records.map((record) => lessonPhaseFromRecord(record.raw))
     .find((phase) => phase === "not-started" || phase === "in-progress");
@@ -989,7 +981,6 @@ export function groupMonthlyRecordsByEndTime(records, lesson, now) {
 
 export async function collectCampLessonIssues({
   campId = "",
-  classOption = null,
   lessonOptions = [],
   roster = [],
   overrides = {},
@@ -1011,22 +1002,14 @@ export async function collectCampLessonIssues({
   ).values()];
   if (!options.length) throw new Error("当前月没有已结束课节");
 
-  const selectedClassId = normalizeId(classOption?.value);
-  if (classOption && !selectedClassId) throw new Error("无法识别当前班级");
-  const selectedClassKeys = new Set([selectedClassId, classOption?.label, ...(classOption?.aliases || [])]
-    .map(normalizeClassKey).filter(Boolean));
-  const [courseInfoResult, homeRecordsResult] = selectedClassId ? [] : await Promise.allSettled([
+  const [courseInfoResult, homeRecordsResult] = await Promise.allSettled([
     bridge.replay("courseCampInfo", { teacherId, campId: camp.id, allClasses: true }),
     fetchLearningSituation(bridge, teacherId, camp)
   ]);
   const warnings = [];
   let schedules = new Map();
   let classes = [];
-  if (selectedClassId) {
-    classes = [classOption];
-    schedules = new Map([...(classOption.aliases || []), classOption.label, selectedClassId]
-      .filter(Boolean).map((key) => [key, classOption.time]));
-  } else if (courseInfoResult.status === "fulfilled") {
+  if (courseInfoResult.status === "fulfilled") {
     schedules = extractClassSchedules(courseInfoResult.value.data);
     classes = extractClasses(courseInfoResult.value.data);
   } else {
@@ -1044,7 +1027,7 @@ export async function collectCampLessonIssues({
         homeClassTime: schedules.get(record.currentClassId) || ""
       });
     }
-  } else if (!selectedClassId) {
+  } else {
     warnings.push(`${camp.name}：未读取到常驻班级（${homeRecordsResult.reason?.message || "查询失败"}）`);
   }
 
@@ -1076,20 +1059,14 @@ export async function collectCampLessonIssues({
       }
     };
     try {
-      const page = await fetchStudentPages(bridge, teacherId, camp, lesson, selectedClassId);
+      const page = await fetchStudentPages(bridge, teacherId, camp, lesson, "");
       if (endedLessonsOnly && (page.lessonPhase === "not-started" || page.lessonPhase === "in-progress")) return;
-      const recordsForScope = selectedClassId
-        ? page.records.filter((record) => selectedClassKeys.has(normalizeClassKey(record.currentClassId)))
-        : page.records;
-      for (const record of recordsForScope) {
+      for (const record of page.records) {
         if (!record.currentClassTime) record.currentClassTime = schedules.get(record.currentClassId) || "";
       }
-      const monthlyLesson = selectedClassId && page.confirmedEndAt
-        ? { ...lesson, endedAt: page.confirmedEndAt }
-        : lesson;
       const recordsByEnd = endedLessonsOnly
-        ? groupMonthlyRecordsByEndTime(recordsForScope, monthlyLesson, now)
-        : new Map([[lesson.endedAt || page.lessonEndedAt || "", recordsForScope]]);
+        ? groupMonthlyRecordsByEndTime(page.records, lesson, now)
+        : new Map([[lesson.endedAt || page.lessonEndedAt || "", page.records]]);
       for (const [endedAt, records] of recordsByEnd) {
         allIssues.push(...buildIssues({
           records,

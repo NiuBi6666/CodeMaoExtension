@@ -4,7 +4,6 @@ import {
   loadClassCatalog,
   loadLessonCatalog,
   mapWithConcurrency,
-  normalizeClassKey,
   resolveLessonEndedAt
 } from "./crm-adapter.js";
 import { issueMonthKey, monthLabel, normalizeHomeworkItems, parseDate } from "./core.js";
@@ -41,7 +40,6 @@ export async function resolveCurrentMonthLessons({
   lessons = [],
   campId,
   classId,
-  classOption,
   now = new Date(),
   resolveLessonDate = resolveLessonEndedAt,
   onProgress = () => {}
@@ -52,14 +50,9 @@ export async function resolveCurrentMonthLessons({
   const resolved = [];
   const pending = [];
   for (const [index, lesson] of lessons.entries()) {
-    const catalogAllowsLesson = lessonCanBeCounted(lesson, current);
-    const catalogEnd = parseDate(lesson.endedAt);
-    const catalogDate = catalogEnd || parseDate(lesson.startsAt);
-    const verifyClassStatus = classOption && (!catalogAllowsLesson || catalogEnd > current)
-      && (!catalogDate || issueMonthKey({ lessonEndedAt: catalogDate }) === monthKey);
-    if (!catalogAllowsLesson && !verifyClassStatus) continue;
-    if (verifyClassStatus || !catalogEnd) {
-      pending.push({ lesson, verifyClassStatus, index });
+    if (!lessonCanBeCounted(lesson, current)) continue;
+    if (!parseDate(lesson.endedAt)) {
+      pending.push({ lesson, index });
     } else {
       resolved[index] = lesson;
     }
@@ -69,9 +62,9 @@ export async function resolveCurrentMonthLessons({
     completed, total: pending.length, label: "正在识别课节日期"
   });
   if (pending.length) reportProgress();
-  const results = await mapWithConcurrency(pending, LESSON_DATE_CONCURRENCY, async ({ lesson, verifyClassStatus }) => {
+  const results = await mapWithConcurrency(pending, LESSON_DATE_CONCURRENCY, async ({ lesson }) => {
     try {
-      const result = await resolveLessonDate({ campId, classId, lessonOption: lesson, ...(classOption ? { classOption } : {}) });
+      const result = await resolveLessonDate({ campId, classId, lessonOption: lesson });
       if (!lessonCanBeCounted(result, current)) return {};
       const endedAt = result?.endedAt || (result?.phase === "ended" ? result.startsAt : "");
       if (!parseDate(endedAt)) return { unresolved: true };
@@ -79,7 +72,7 @@ export async function resolveCurrentMonthLessons({
         ...lesson,
         endedAt,
         phase: result?.phase || "",
-        startsAt: result?.startsAt || (verifyClassStatus ? "" : lesson.startsAt)
+        startsAt: result?.startsAt || lesson.startsAt
       } };
     } catch (error) {
       return { unresolved: true, warning: `${lesson.label || lesson.value || "未知课节"}：${error?.message || "日期读取失败"}` };
@@ -178,106 +171,6 @@ export function monthlyAttendanceRecords(issues, classNames, now) {
     });
   }
   return [...records.values()];
-}
-
-export async function buildClassMonthlyHomeworkReport({
-  classCode,
-  includeExtension = false,
-  now = new Date(),
-  onProgress = () => {}
-} = {}, {
-  listCamps = loadCampCatalog,
-  listClasses = loadClassCatalog,
-  listLessons = loadLessonCatalog,
-  resolveLessonDate = resolveLessonEndedAt,
-  collectClassIssues = collectCampLessonIssues
-} = {}) {
-  const classKey = normalizeClassKey(classCode);
-  if (!classKey) throw new Error("无法识别当前课堂的班级");
-  const monthKey = currentShanghaiMonthKey(now);
-  onProgress({ completed: 0, total: 0, label: "正在识别当前班级…" });
-  const { camps = [] } = await listCamps();
-  // The visible camp code is a prefix of the classroom's class code. Check
-  // those camps first, while still supporting catalogs with a descriptive label.
-  const hasCampPrefix = (camp) => {
-    const campCode = normalizeClassKey(camp.label).match(/^\d{4,8}-\d+(?=$|[^\d])/);
-    return campCode && classKey.startsWith(campCode[0] + "E");
-  };
-  const orderedCamps = [...camps].sort((a, b) => Number(Boolean(hasCampPrefix(b))) - Number(Boolean(hasCampPrefix(a))));
-  let selected;
-  let failedCatalogs = 0;
-  for (const camp of orderedCamps) {
-    let classes;
-    try {
-      ({ classes = [] } = await listClasses(camp.value));
-    } catch {
-      failedCatalogs += 1;
-      continue;
-    }
-    const matches = classes.filter((option) => (
-      [option.value, option.label, ...(option.aliases || [])].some((value) => normalizeClassKey(value) === classKey)
-    ));
-    if (matches.length > 1) throw new Error("CRM 返回了多个同名班级，无法确认当前班级");
-    if (matches.length === 1) {
-      selected = { camp, classOption: matches[0] };
-      break;
-    }
-  }
-  if (!selected) {
-    throw new Error(failedCatalogs
-      ? "部分 CRM 班级目录未能读取，请在 CRM 工作台重新加载后再试"
-      : "当前教师的 CRM 班级目录中未找到该班级");
-  }
-
-  const { camp, classOption } = selected;
-  const { lessons } = await listLessons(camp.value, { endedLessonsOnly: true });
-  const resolution = await resolveCurrentMonthLessons({
-    lessons,
-    campId: camp.value,
-    classId: classOption.value,
-    classOption,
-    now,
-    resolveLessonDate,
-    onProgress
-  });
-  const result = resolution.lessons.length ? await collectClassIssues({
-    campId: camp.value,
-    classOption,
-    lessonOptions: resolution.lessons,
-    now,
-    endedLessonsOnly: true,
-    onProgress
-  }) : { issues: [], meta: {} };
-  const classKeys = new Set([classKey, classOption.value, classOption.label, ...(classOption.aliases || [])]
-    .map(normalizeClassKey).filter(Boolean));
-  const issues = (result.issues || []).filter((issue) => (
-    issue.studentId && classKeys.has(normalizeClassKey(issue.currentClassId)) &&
-    selectCurrentMonthEndedLessons([{ endedAt: issue.lessonEndedAt }], now).length > 0
-  ));
-  const rows = classifyMonthlyHomeworkRows(issues, undefined, { includeExtension })
-    .filter((row) => row.status === "unsubmitted")
-    .map((row) => ({ ...row, classId: classOption.value, className: classKey }));
-  const warnings = [...resolution.warnings, ...(result.meta?.warnings || [])];
-  if (!resolution.lessons.length) warnings.push(`未查到当前班级在${monthLabel(monthKey)}已结束的课节`);
-  return {
-    rows,
-    meta: {
-      monthKey,
-      monthLabel: monthLabel(monthKey),
-      includeExtension,
-      generatedAt: new Date().toISOString(),
-      classCode: classKey,
-      className: classKey,
-      campCount: 1,
-      classCount: 1,
-      lessonCount: resolution.lessons.length,
-      scannedStudentCount: new Set(issues.map((issue) => issue.studentId)).size,
-      studentCount: new Set(rows.map((row) => row.studentId)).size,
-      unsubmittedCount: rows.length,
-      unpassedCount: 0,
-      warnings
-    }
-  };
 }
 
 export async function buildMonthlyHomeworkReport({
